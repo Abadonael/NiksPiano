@@ -5,7 +5,7 @@ const ChordBag := preload("res://scripts/chord_bag.gd")
 const Notes := preload("res://scripts/notes.gd")
 const Theory := preload("res://scripts/key_theory.gd")
 
-enum Kind { ARPEGGIO, PHRASE, INTERVAL }
+enum Kind { ARPEGGIO, PHRASE, INTERVAL, FIRST_PHRASES }
 enum Study { MELODY, SCALE, TRIAD }
 enum Difficulty { BEGINNER, INTERMEDIATE, ADVANCED }
 
@@ -22,6 +22,18 @@ const HALF := 4
 const WHOLE := 8
 const TIME_SIGNATURE := Vector2i(4, 4)
 const NO_SIGN := 3
+
+# Diatonic offsets from a movable starting note in the five-note C–G position.
+const FIRST_PHRASE_PATTERNS: Dictionary[String, Array] = {
+	"ascending": [[0, 1, 2, 3]],
+	"descending": [[0, -1, -2, -3]],
+	"direction-change": [[0, 1, 2, 1], [0, 1, 0, -1], [0, -1, -2, -1], [0, -1, 0, 1]],
+	"repeated-notes": [[0, 0, 1, 2], [0, 1, 1, 2], [0, 0, -1, -2], [0, -1, -1, -2]],
+	"small-skip": [[0, 2, 1, 0], [0, -2, -1, 0], [0, 1, 3, 2], [0, -1, -3, -2]],
+}
+const FIRST_PHRASE_RANGE := 5
+const FIRST_PHRASE_LENGTH := 4
+
 # Each phrase choice identifies a wheel sector and whether to use its relative minor.
 const KEYS := [
 	[[0, false], [0, true]],
@@ -153,6 +165,12 @@ func _init() -> void:
 
 
 func next(kind: Kind, difficulty: Difficulty, length := DEFAULT_LENGTH, clef := Notes.Clef.TREBLE) -> Exercise:
+	if kind == Kind.FIRST_PHRASES:
+		var phrase := Exercise.new(kind, Difficulty.BEGINNER, FIRST_PHRASE_LENGTH, clef)
+		var families := FIRST_PHRASE_PATTERNS.keys()
+		_make_first_phrase(phrase, families[_draw_pattern(phrase, families.size())])
+		assert(is_valid(phrase))
+		return phrase
 	assert(length in LENGTHS)
 	var exercise := Exercise.new(kind, difficulty, length, clef)
 	match kind:
@@ -167,6 +185,18 @@ func next(kind: Kind, difficulty: Difficulty, length := DEFAULT_LENGTH, clef := 
 			_make_interval(exercise, _draw_pattern(exercise, INTERVALS[difficulty].size()))
 	assert(is_valid(exercise))
 	return exercise
+
+
+static func _make_first_phrase(exercise: Exercise, family: String) -> void:
+	exercise.template_id = family
+	var offsets: Array = FIRST_PHRASE_PATTERNS[family].pick_random()
+	var start := randi_range(-int(offsets.min()), FIRST_PHRASE_RANGE - 1 - int(offsets.max()))
+	var octave := 4 if exercise.clef == Notes.Clef.TREBLE else 3
+	var measure := Measure.new()
+	exercise.measures.append(measure)
+	for offset: int in offsets:
+		var letter := start + offset
+		exercise.add_event(measure, QUARTER, [SpelledNote.new(Notes.midi_for(octave, letter), letter)])
 
 
 func _draw_pattern(exercise: Exercise, count: int) -> int:
@@ -225,6 +255,20 @@ static func is_valid(exercise: Exercise) -> bool:
 	if attacks != exercise.attack_count or pitches != exercise.notes or pitches.size() != exercise.selected_length or exercise.template_id.is_empty():
 		return false
 	match exercise.kind:
+		Kind.FIRST_PHRASES:
+			if (exercise.measures.size() != 1 or exercise.time_signature != TIME_SIGNATURE
+					or exercise.key_signature != 0 or attacks != FIRST_PHRASE_LENGTH):
+				return false
+			var octave := 4 if exercise.clef == Notes.Clef.TREBLE else 3
+			var offsets: Array[int] = []
+			for event in exercise.measures[0].events:
+				if event.duration != QUARTER or event.pitches.is_empty():
+					return false
+				var note := event.pitches[0]
+				if note.octave != octave or note.accidental != 0 or note.letter >= FIRST_PHRASE_RANGE:
+					return false
+				offsets.append(note.letter - pitches[0].letter)
+			return offsets in FIRST_PHRASE_PATTERNS.get(exercise.template_id, [])
 		Kind.PHRASE:
 			if not _valid_phrase_key(exercise):
 				return false

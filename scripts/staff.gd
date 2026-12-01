@@ -10,17 +10,26 @@ const STEM_UP_BELOW_STEP := 4
 const INK := Color("#f5f6f9")
 const ERROR_INK := Color("#ff6068")
 
-var range_index := 0
-var target := 0
+var target: Notes.Pitch
 var mistake := -1
 var target_ink := INK
+var _space := SPACE
+var _bottom := 0.0
 
 
-func show_note(new_range: int, pitch_class: int) -> void:
-	range_index = new_range
-	target = pitch_class
+func show_note(pitch: Notes.Pitch) -> void:
+	target = pitch
 	mistake = -1
 	target_ink = INK
+	queue_redraw()
+
+
+func fit_notation(preferred_bottom: float, reach: Notes.Reach) -> void:
+	var limits: Vector2i = Notes.REACH_LIMITS[reach]
+	var above := maxf(5.5, limits.y * 0.5 + 0.5)
+	var below := maxf(1.7, -limits.x * 0.5 + 0.5)
+	_space = minf(SPACE, size.y / (above + below))
+	_bottom = clampf(preferred_bottom, above * _space, size.y - below * _space)
 	queue_redraw()
 
 
@@ -31,23 +40,24 @@ func show_answer(pitch_class: int, correct: bool) -> void:
 
 
 func _draw() -> void:
+	if target == null:
+		return
 	var left := 50.0
 	var right := size.x - left
-	var treble: bool = Notes.RANGES[range_index].clef == Notes.Clef.TREBLE
-	_draw_staff(left, right, left + 22.0, _step_y(0), SPACE, treble)
+	_draw_staff(left, right, left + 22.0, _bottom, _space, target.clef == Notes.Clef.TREBLE)
 
 	var target_x := lerpf(left, right, 0.63)
-	_draw_note(target_x, Notes.staff_step(range_index, target), target_ink, false)
+	_draw_note_at(target_x, target.step, target_ink, false, _bottom, _space)
 	if mistake >= 0:
-		_draw_note(target_x + 2.25 * SPACE, Notes.staff_step(range_index, mistake), ERROR_INK, true)
+		var step := Notes.diatonic_step(target.octave, mistake, target.clef)
+		var y := _step_y(step)
+		var limit: Vector2i = Notes.REACH_LIMITS[Notes.Reach.FIVE]
+		if step >= limit.x and step <= limit.y and y >= _space * 0.5 and y <= size.y - _space * 0.5:
+			_draw_note_at(target_x + 2.25 * _space, step, ERROR_INK, true, _bottom, _space)
 
 
 func _step_y(step: int) -> float:
-	return size.y - 34.0 - float(step) * SPACE / 2.0
-
-
-func _draw_note(x: float, step: int, ink: Color, outlined: bool) -> void:
-	_draw_note_at(x, step, ink, outlined, _step_y(0), SPACE)
+	return _bottom - step * _space * 0.5
 
 
 func _draw_staff(left: float, right: float, clef_x: float, bottom: float, space: float, treble: bool) -> void:
@@ -60,8 +70,8 @@ func _draw_staff(left: float, right: float, clef_x: float, bottom: float, space:
 	draw_char(Finish.MUSIC_FONT, Vector2(clef_x, bottom - clef_step * space * 0.5), clef, int(space * 4.0), INK)
 
 
-func _draw_note_at(x: float, step: int, ink: Color, outlined: bool, bottom: float, space: float, accidental := 0) -> void:
-	var ledger_ink := ERROR_INK if outlined else INK
+func _draw_note_at(x: float, step: int, ink: Color, outlined: bool, bottom: float, space: float, accidental := 0, ledger_color := INK) -> void:
+	var ledger_ink := ERROR_INK if outlined else ledger_color
 	for ledger in Notes.ledger_steps(step):
 		var y := bottom - ledger * space * 0.5
 		draw_line(Vector2(x - space * 0.88, y), Vector2(x + space * 0.88, y), ledger_ink, 2.6 * space / SPACE, true)

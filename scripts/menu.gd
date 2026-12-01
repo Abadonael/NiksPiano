@@ -10,6 +10,8 @@ const Settings := preload("res://scripts/settings.gd")
 const PianoAudio := preload("res://scripts/piano_audio.gd")
 const Credits := preload("res://scripts/credits.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
+const OctaveMap := preload("res://scripts/octave_map.gd")
+const FreeKeyboard := preload("res://scripts/free_keyboard.gd")
 
 const MODE_TITLES := [
 	"По нотному стану", "По названию", "Аккорды", "Свободная клавиатура",
@@ -21,6 +23,17 @@ const MODE_DETAILS := [
 ]
 const MODE_ICONS := ["staff", "names", "chords", "piano", "note", "circle", "layers"]
 const PRACTICE := [Settings.Mode.STAFF, Settings.Mode.NAMES, Settings.Mode.CHORDS, Settings.Mode.MELODIES]
+const MELODY_CHOICES := [
+	[Exercises.Kind.FIRST_PHRASES, "Первые фразы", "Четыре связанные ноты: движение вверх, вниз и возвращение", "note"],
+	[Exercises.Kind.PHRASE, "Чтение мелодий", "Чтение музыкальных последовательностей", "staff"],
+	[Exercises.Kind.ARPEGGIO, "Арпеджио", "Последовательное исполнение звуков аккорда", "arpeggio"],
+	[Exercises.Kind.INTERVAL, "Гармонические интервалы", "Две одновременно звучащие ноты", "interval"],
+]
+const STAFF_OCTAVE_PRESETS := [
+	Settings.DEFAULT_STAFF_OCTAVES,
+	1 << 3,
+	Settings.DEFAULT_STAFF_OCTAVES | (1 << 3),
+]
 
 var preferences: Settings
 var audio: PianoAudio
@@ -39,13 +52,23 @@ var _home_scroll: ScrollContainer
 var _scroll: ScrollContainer
 var _settings_pages: Dictionary[Settings.Mode, VBoxContainer]
 var _mode_buttons: Array[Button]
-var _range_buttons: Array[Button]
+var _octave_map: OctaveMap
+var _octave_buttons: Array[Button]
+var _staff_clef_buttons: Array[Button]
+var _staff_reach_buttons: Array[Button]
+var _staff_octaves_edited := false
+var _staff_status_slot: Control
+var _staff_status: Label
+var _staff_scroll_inset := StyleBoxEmpty.new()
+var _staff_start_styles: Dictionary[StringName, StyleBoxFlat]
+var _header_rule: HSeparator
 var _naming_buttons: Array[Button]
 var _chord_buttons: Array[Button]
 var _exercise_buttons: Array[Button]
 var _difficulty_buttons: Array[Button]
 var _length_buttons: Array[Button]
 var _clef_buttons: Array[Button]
+var _difficulty_section: VBoxContainer
 var _length_section: VBoxContainer
 var _start: Button
 
@@ -70,18 +93,39 @@ func _ready() -> void:
 	for mode: Settings.Mode in PRACTICE:
 		_settings_pages[mode] = _column(pages, 32)
 		_settings_pages[mode].hide()
-	_build_note_settings()
+	_build_staff_settings()
+	_build_name_settings()
 	_build_chord_settings()
 	_build_melody_settings()
 
+	var footer := _column(_frame, 2)
+	_staff_status_slot = Control.new()
+	_staff_status_slot.mouse_filter = MOUSE_FILTER_IGNORE
+	_staff_status_slot.custom_minimum_size.y = 42
+	footer.add_child(_staff_status_slot)
+	_staff_status = _label("", 20, Style.INK)
+	_staff_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_staff_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_staff_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_staff_status.max_lines_visible = 2
+	_staff_status_slot.add_child(_staff_status)
+	_staff_status.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	_start = Button.new()
 	_start.name = "Start"
 	_start.text = "Начать"
 	_start.theme_type_variation = &"Primary"
 	_start.custom_minimum_size.y = 108
 	_start.add_theme_font_size_override("font_size", 34)
+	_start.add_theme_stylebox_override("disabled", Finish.flat(Style.SURFACE, Style.LINE, 19, 2))
+	_start.add_theme_color_override("font_disabled_color", Style.MUTED)
 	_start.pressed.connect(func() -> void: start_requested.emit())
-	_frame.add_child(_start)
+	footer.add_child(_start)
+	_staff_start_styles = {
+		&"normal": Finish.flat(Color("#c4cdd3"), Color("#e1e7eb"), 24, 2),
+		&"hover": Finish.flat(Color("#d6dfe3"), Color("#eef3f5"), 24, 2),
+		&"pressed": Finish.flat(Color("#a8b9c2"), Color("#d4e0e4"), 24, 2),
+		&"hover_pressed": Finish.flat(Color("#a8b9c2"), Color("#d4e0e4"), 24, 2),
+	}
 	_set_settings_visible(false)
 
 	_credits = Credits.new()
@@ -132,12 +176,12 @@ func _build_header() -> void:
 	_toolbar.add_child(_sound)
 	_sync_sound(audio.enabled)
 
-	var rule := HSeparator.new()
+	_header_rule = HSeparator.new()
 	var line := StyleBoxLine.new()
 	line.color = Style.LINE
 	line.thickness = 2
-	rule.add_theme_stylebox_override("separator", line)
-	_frame.add_child(rule)
+	_header_rule.add_theme_stylebox_override("separator", line)
+	_frame.add_child(_header_rule)
 
 
 func _build_home(home: VBoxContainer) -> void:
@@ -164,16 +208,107 @@ func _add_mode(parent: Container, mode: Settings.Mode, tile := false) -> void:
 	_mode_buttons[mode] = button
 
 
-func _build_note_settings() -> void:
-	var ranges := _section(_settings_pages[Settings.Mode.STAFF], "Диапазоны")
-	for clef: Notes.Clef in Notes.Clef.values():
-		var group := _section(ranges, "Скрипичный ключ" if clef == Notes.Clef.TREBLE else "Басовый ключ", 27)
-		var choices := _choice_row(group)
-		for index in range(Notes.RANGES.size()):
-			if Notes.RANGES[index].clef == clef:
-				var button := _chip(choices, Notes.RANGES[index].title)
-				button.pressed.connect(_toggle_range.bind(index))
-				_range_buttons.append(button)
+func _build_staff_settings() -> void:
+	var page := _settings_pages[Settings.Mode.STAFF]
+	page.add_theme_constant_override("separation", 18)
+	var title := _label(MODE_TITLES[Settings.Mode.STAFF], 49, Style.INK, _style.title_font)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	page.add_child(title)
+
+	var clefs := _choice_row(_staff_section(page, "Ключ"))
+	var clef_group := ButtonGroup.new()
+	var captions := Notes.CLEF_NAMES + ["Оба"]
+	for mask in range(1, Notes.ALL_CLEFS + 1):
+		var button := _staff_chip(clefs, "", clef_group)
+		button.accessibility_name = captions[mask - 1]
+		_add_staff_clef_caption(button, mask, captions[mask - 1])
+		button.pressed.connect(_select_staff_clefs.bind(mask))
+		_staff_clef_buttons.append(button)
+
+	var octaves := _staff_section(page, "Диапазон")
+	var octave_rows := _column(octaves, 9)
+	var row: HBoxContainer
+	for octave in range(Notes.FIRST_STAFF_OCTAVE, Notes.LAST_STAFF_OCTAVE + 1):
+		if _octave_buttons.size() % 3 == 0:
+			row = _choice_row(octave_rows)
+		var caption := Notes.octave_label(octave)
+		var button := _staff_chip(row, caption)
+		button.name = "Octave%d" % octave
+		button.accessibility_name = caption
+		if octave == 4:
+			button.draw.connect(func() -> void:
+				button.draw_circle(Vector2(button.size.x - 15.0, 13.0), 4.0,
+					FreeKeyboard.C4_MARKER_COLOR.lightened(0.27), true, -1.0, true))
+		button.pressed.connect(_toggle_octave.bind(octave))
+		_octave_buttons.append(button)
+
+	var reach := _choice_row(_staff_section(page, "Дополнительные линейки"))
+	var reach_group := ButtonGroup.new()
+	var reach_captions := ["Только нотный стан", "До 3 линеек", "До 5 линеек"]
+	for level: Notes.Reach in Notes.Reach.values():
+		var button := _staff_chip(reach, reach_captions[level], reach_group)
+		button.accessibility_name = reach_captions[level]
+		button.pressed.connect(_select_staff_reach.bind(level))
+		_staff_reach_buttons.append(button)
+
+	_octave_map = OctaveMap.new()
+	_octave_map.name = "OctaveMap"
+	page.add_child(_octave_map)
+
+
+func _staff_section(parent: Container, caption: String) -> VBoxContainer:
+	var section := _section(parent, caption, 30)
+	section.add_theme_constant_override("separation", 10)
+	var heading: Label = section.get_child(0)
+	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return section
+
+
+func _add_staff_clef_caption(button: Button, mask: int, caption: String) -> void:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.mouse_filter = MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 5)
+	button.add_child(row)
+	row.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	row.offset_left = 8.0
+	row.offset_right = -8.0
+	var glyphs := Control.new()
+	glyphs.custom_minimum_size.x = 51.0 if mask == Notes.ALL_CLEFS else 26.0
+	glyphs.mouse_filter = MOUSE_FILTER_IGNORE
+	row.add_child(glyphs)
+	glyphs.draw.connect(func() -> void:
+		var x := 0.0
+		if (mask & (1 << Notes.Clef.TREBLE)) != 0:
+			glyphs.draw_char(Finish.MUSIC_FONT, Vector2(x, glyphs.size.y * 0.5 + 6.0), "\uE050", 36, Style.INK)
+			x += 23.0
+		if (mask & (1 << Notes.Clef.BASS)) != 0:
+			glyphs.draw_char(Finish.MUSIC_FONT, Vector2(x, glyphs.size.y * 0.5 - 5.0), "\uE062", 36, Style.INK))
+	glyphs.resized.connect(glyphs.queue_redraw)
+	var label := _label(caption, 24, Style.INK, _style.strong_font)
+	label.size_flags_horizontal = SIZE_EXPAND_FILL
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.resized.connect(func() -> void:
+		var width := _style.strong_font.get_string_size(tr(caption), HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
+		var points := clampi(floori(24.0 * (label.size.x - 3.0) / maxf(width, 1.0)), 18, 24)
+		if points != label.get_theme_font_size("font_size"):
+			label.add_theme_font_size_override("font_size", points))
+	row.add_child(label)
+
+
+static func _staff_chip(parent: Container, caption: String, group: ButtonGroup = null) -> Button:
+	var button := _chip(parent, caption, group, 26)
+	button.custom_minimum_size.y = 92
+	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	button.clip_text = true
+	button.add_theme_stylebox_override("disabled", Finish.flat(Color("#152026"), Color("#28373f"), 19, 2))
+	button.add_theme_color_override("font_disabled_color", Color("#829098"))
+	return button
+
+
+func _build_name_settings() -> void:
 
 	var naming := _section(_settings_pages[Settings.Mode.NAMES], "Названия нот")
 	var formats := _choice_row(naming)
@@ -194,17 +329,19 @@ func _build_chord_settings() -> void:
 
 func _build_melody_settings() -> void:
 	var page := _settings_pages[Settings.Mode.MELODIES]
-	var exercises := _section(page, "Вид упражнения")
+	page.add_theme_constant_override("separation", 22)
+	var exercises := _column(page, 10)
 	var exercise_group := ButtonGroup.new()
-	var exercise_titles := ["Арпеджио", "Музыкальные фразы", "Гармонические интервалы"]
-	var exercise_icons := ["arpeggio", "note", "interval"]
-	for kind: Exercises.Kind in Exercises.Kind.values():
-		var button := _card(exercises, exercise_titles[kind], "", exercise_icons[kind], false, true)
+	_exercise_buttons.resize(Exercises.Kind.size())
+	for choice: Array in MELODY_CHOICES:
+		var kind: Exercises.Kind = choice[0]
+		var button := _card(exercises, choice[1], choice[2], choice[3], false, true, true)
 		button.button_group = exercise_group
 		button.pressed.connect(_select_exercise.bind(kind))
-		_exercise_buttons.append(button)
+		_exercise_buttons[kind] = button
 
-	var difficulty := _choice_row(_section(page, "Сложность"))
+	_difficulty_section = _section(page, "Сложность")
+	var difficulty := _choice_row(_difficulty_section)
 	var difficulty_group := ButtonGroup.new()
 	var difficulty_titles := ["Начальный", "Средний", "Продвинутый"]
 	for level: Exercises.Difficulty in Exercises.Difficulty.values():
@@ -240,7 +377,8 @@ func _make_scroll(id: String) -> ScrollContainer:
 	return scroll
 
 
-func _card(parent: Container, title: String, detail: String, symbol: String, tile: bool, selectable := false) -> Button:
+func _card(parent: Container, title: String, detail: String, symbol: String, tile: bool,
+		selectable := false, compact := false) -> Button:
 	var button := Button.new()
 	button.accessibility_name = title
 	button.accessibility_description = detail
@@ -255,7 +393,7 @@ func _card(parent: Container, title: String, detail: String, symbol: String, til
 	button.add_child(inset)
 	inset.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	for side in ["left", "right", "top", "bottom"]:
-		inset.add_theme_constant_override("margin_" + side, 24 if side in ["left", "right"] else 20)
+		inset.add_theme_constant_override("margin_" + side, 24 if side in ["left", "right"] else (11 if compact else 20))
 
 	var labels := VBoxContainer.new()
 	labels.mouse_filter = MOUSE_FILTER_IGNORE
@@ -266,7 +404,7 @@ func _card(parent: Container, title: String, detail: String, symbol: String, til
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	labels.add_child(name_label)
 	if not detail.is_empty():
-		var description := _label(detail, 23, Style.MUTED)
+		var description := _label(detail, 23, Style.INK.darkened(0.10) if compact else Style.MUTED)
 		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		labels.add_child(description)
 
@@ -374,10 +512,17 @@ func _layout() -> void:
 	var vertical_margin := clampf(bounds.size.y * 0.024, 18.0, 34.0)
 	_frame.position = Vector2(bounds.get_center().x - width * 0.5, bounds.position.y + vertical_margin)
 	_frame.size = Vector2(width, bounds.size.y - vertical_margin * 2.0)
+	var compact_staff := _scroll.visible and preferences.mode == Settings.Mode.STAFF and bounds.size.y <= 1300.0
+	_frame.add_theme_constant_override("separation", 15 if compact_staff else 23)
+	_settings_pages[Settings.Mode.STAFF].add_theme_constant_override("separation", 10 if compact_staff else 18)
+	_octave_map.set_extra_height(clampf((bounds.size.y - 1280.0) * 0.62, 0.0, 198.0))
 
 
 func _select_mode(mode: Settings.Mode) -> void:
 	preferences.mode = mode
+	if mode == Settings.Mode.STAFF:
+		preferences.reset_staff()
+		_staff_octaves_edited = false
 	preferences.save()
 	if not _settings_pages.has(mode):
 		start_requested.emit()
@@ -389,16 +534,40 @@ func _select_mode(mode: Settings.Mode) -> void:
 
 
 func _set_settings_visible(active: bool) -> void:
+	var staff_settings := active and preferences.mode == Settings.Mode.STAFF
 	_home_scroll.visible = not active
 	_scroll.visible = active
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE if staff_settings else ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	if staff_settings:
+		_staff_scroll_inset.content_margin_left = (_scroll.get_v_scroll_bar().get_combined_minimum_size().x
+			+ _scroll.get_theme_constant("scrollbar_v_separation"))
+		_scroll.add_theme_stylebox_override("panel", _staff_scroll_inset)
+	else:
+		_scroll.remove_theme_stylebox_override("panel")
 	_start.visible = active
-	_title.visible = not active
+	_title.visible = not active or staff_settings
 	_brand_mark.visible = not active
-	_headline.visible = active
+	_headline.visible = active and not staff_settings
 	_back.visible = active
 	_info.visible = not active
+	_header_rule.visible = not staff_settings
+	_staff_status_slot.visible = staff_settings
+	_staff_status.visible = staff_settings and not _staff_status.text.is_empty()
+	_start.text = "СТАРТ" if staff_settings else "Начать"
+	_start.add_theme_font_size_override("font_size", 43 if staff_settings else 34)
+	for state in _staff_start_styles:
+		if staff_settings:
+			_start.add_theme_stylebox_override(state, _staff_start_styles[state])
+		else:
+			_start.remove_theme_stylebox_override(state)
+	for state in [&"font_color", &"font_hover_color", &"font_pressed_color", &"font_hover_pressed_color", &"font_focus_color"]:
+		if staff_settings:
+			_start.add_theme_color_override(state, Color("#10191e"))
+		else:
+			_start.remove_theme_color_override(state)
 	for mode: Settings.Mode in _settings_pages:
 		_settings_pages[mode].visible = active and preferences.mode == mode
+	_layout()
 
 
 func close_settings() -> bool:
@@ -446,8 +615,23 @@ func _select_clef(clef: Notes.Clef) -> void:
 	_changed()
 
 
-func _toggle_range(index: int) -> void:
-	preferences.toggle_range(index)
+func _toggle_octave(octave: int) -> void:
+	var bit := 1 << octave
+	if (preferences.staff_pool().available_octaves & bit) != 0:
+		_staff_octaves_edited = true
+		preferences.staff_octaves ^= bit
+		_changed()
+
+
+func _select_staff_clefs(clefs: int) -> void:
+	preferences.staff_clefs = clefs
+	if not _staff_octaves_edited:
+		preferences.staff_octaves = STAFF_OCTAVE_PRESETS[clefs - 1]
+	_changed()
+
+
+func _select_staff_reach(reach: Notes.Reach) -> void:
+	preferences.staff_reach = reach
 	_changed()
 
 
@@ -463,16 +647,38 @@ func _changed() -> void:
 
 func _refresh() -> void:
 	_select_one(_naming_buttons, int(preferences.letter_names))
-	for index in range(_range_buttons.size()):
-		_range_buttons[index].set_pressed_no_signal((preferences.range_mask & (1 << index)) != 0)
+	if preferences.mode == Settings.Mode.STAFF:
+		_refresh_staff()
+	else:
+		_start.disabled = false
+		_staff_status.hide()
 	for index in range(_chord_buttons.size()):
 		_set_card_selected(_chord_buttons[index], (preferences.chord_mask & (1 << index)) != 0)
 	for index in range(_exercise_buttons.size()):
 		_set_card_selected(_exercise_buttons[index], index == preferences.melody_kind)
 	_select_one(_difficulty_buttons, preferences.melody_difficulty)
-	_length_section.visible = preferences.melody_kind != Exercises.Kind.INTERVAL
+	_difficulty_section.visible = preferences.melody_kind != Exercises.Kind.FIRST_PHRASES
+	_length_section.visible = preferences.melody_kind in [Exercises.Kind.ARPEGGIO, Exercises.Kind.PHRASE]
 	_select_one(_length_buttons, Exercises.LENGTHS.find(preferences.melody_length))
 	_select_one(_clef_buttons, preferences.melody_clef)
+
+
+func _refresh_staff() -> void:
+	var pool := preferences.staff_pool()
+	_select_one(_staff_clef_buttons, preferences.staff_clefs - 1)
+	_select_one(_staff_reach_buttons, preferences.staff_reach)
+	for index in range(_octave_buttons.size()):
+		var bit := 1 << (index + Notes.FIRST_STAFF_OCTAVE)
+		var button := _octave_buttons[index]
+		button.disabled = (pool.available_octaves & bit) == 0
+		button.set_pressed_no_signal(not button.disabled and (preferences.staff_octaves & bit) != 0)
+		button.accessibility_description = "Недоступна при выбранном ключе и числе линеек" if button.disabled else ""
+	_octave_map.set_range(preferences.staff_octaves, preferences.staff_clefs, pool)
+	_start.disabled = pool.pitches.is_empty()
+	_staff_status.text = ""
+	if _start.disabled:
+		_staff_status.text = "Выберите доступную октаву." if preferences.staff_octaves == 0 else "Нет нот для этих настроек."
+	_staff_status.visible = _scroll.visible and _start.disabled
 
 
 static func _set_card_selected(button: Button, selected: bool) -> void:

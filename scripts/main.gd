@@ -139,6 +139,8 @@ func _save_sound(enabled: bool) -> void:
 func _show_game() -> void:
 	if not _menu.visible:
 		return
+	if preferences.mode in [Settings.Mode.STAFF, Settings.Mode.NAMES] and not _game.start(preferences):
+		return
 	_menu.hide()
 	if preferences.mode == Settings.Mode.HARMONY_LAB:
 		_harmony_lab.enter()
@@ -165,7 +167,6 @@ func _show_game() -> void:
 			preferences.melody_length, preferences.melody_clef)
 		_melody_game.show()
 		return
-	_game.start(preferences.mode == Settings.Mode.STAFF, preferences.letter_names, preferences.range_mask)
 	_game.show()
 
 

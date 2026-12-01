@@ -6,7 +6,9 @@ const Exercises := preload("res://scripts/melody_exercises.gd")
 const Notes := preload("res://scripts/notes.gd")
 const Chords := preload("res://scripts/chords.gd")
 const Store := preload("res://scripts/harmony_store.gd")
-const OUTPUT := "res://builds/screenshots/0.7.2-workspace"
+const MelodyTheory := preload("res://tests/melody_theory.gd")
+const OUTPUT := "res://builds/screenshots/0.7.3-workspace-regression"
+const MELODY_OUTPUT := "res://builds/screenshots/0.7.5-melodies"
 
 var _app: Control
 var _menu: Control
@@ -40,6 +42,7 @@ func _run() -> void:
 	_app._harmony_lab.store = Store.new(folder.path_join("compositions"))
 	if not _headless:
 		_check(DirAccess.make_dir_recursive_absolute(OUTPUT) == OK, "screenshot directory")
+		_check(DirAccess.make_dir_recursive_absolute(MELODY_OUTPUT) == OK, "Melodies 0.7.5 screenshot directory")
 	await _settle()
 	var initial_count := _menu.get_child_count(true)
 	var descendants := _menu.find_children("*", "", true, false).size()
@@ -104,9 +107,10 @@ func _check_melodies() -> void:
 	await _open_mode(Settings.Mode.MELODIES)
 	_check_settings(Settings.Mode.MELODIES)
 	await _capture("03-melodies")
-	var titles := ["Арпеджио", "Музыкальные фразы", "Гармонические интервалы"]
+	var piano_rect := await _check_first_phrases()
+	var titles := ["Арпеджио", "Чтение мелодий", "Гармонические интервалы"]
 	var names := ["04-arpeggio", "05-musical-phrases", "06-harmonic-intervals"]
-	for kind: Exercises.Kind in Exercises.Kind.values():
+	for kind: Exercises.Kind in [Exercises.Kind.ARPEGGIO, Exercises.Kind.PHRASE, Exercises.Kind.INTERVAL]:
 		await _activate(_menu._exercise_buttons[kind])
 		_check(_menu._exercise_buttons[kind].accessibility_name == titles[kind]
 			and _menu._length_section.is_visible_in_tree() == (kind != Exercises.Kind.INTERVAL), "conditional length for " + titles[kind])
@@ -126,6 +130,7 @@ func _check_melodies() -> void:
 		_menu._scroll.scroll_vertical = 0
 		await _settle()
 		await _capture(names[kind])
+		await _capture("selection-" + names[kind].substr(3), MELODY_OUTPUT)
 		_click(_menu._start)
 		await _settle()
 		var game: Control = _app._melody_game
@@ -135,6 +140,10 @@ func _check_melodies() -> void:
 			_check(exercise.kind == kind and exercise.clef == Notes.Clef.BASS and exercise.difficulty == Exercises.Difficulty.ADVANCED,
 				"exercise receives the selected type, clef and difficulty")
 			_check(kind == Exercises.Kind.INTERVAL or exercise.notes.size() == 24, "exercise receives the selected note count")
+			_check(game._piano.get_global_rect() == piano_rect, "First Phrases and legacy exercises use identical key geometry")
+			if kind == Exercises.Kind.ARPEGGIO:
+				_press_first_melody_note(game, exercise)
+				_check(game._progress.completed == 1, "arpeggio accepts the first written MIDI pitch")
 		_system_back()
 		await _settle()
 		_check_settings(Settings.Mode.MELODIES)
@@ -154,19 +163,103 @@ func _check_melodies() -> void:
 	await _settle()
 
 
+func _check_first_phrases() -> Rect2:
+	var first := _menu._exercise_buttons[Exercises.Kind.FIRST_PHRASES] as Button
+	await _activate(first)
+	_check(first.get_index() == 0 and first.accessibility_name == "Первые фразы",
+		"First Phrases is the first of four exercise choices")
+	_check(not _menu._difficulty_section.is_visible_in_tree() and not _menu._length_section.is_visible_in_tree()
+		and _menu._clef_buttons[0].is_visible_in_tree() and not _menu._start.disabled,
+		"First Phrases offers clef and Start without difficulty or note count")
+	for button: Button in _menu._exercise_buttons:
+		_check(not button.accessibility_description.is_empty(), "each exercise explains its educational purpose")
+		_check_control_width(button, _menu._scroll.get_global_rect())
+		_check_text(button)
+	_menu._scroll.scroll_vertical = 0
+	await _capture("selection-first-phrases", MELODY_OUTPUT)
+
+	var game = _app._melody_game
+	var piano_rect := Rect2()
+	for clef: Notes.Clef in Notes.Clef.values():
+		await _activate(_menu._clef_buttons[clef])
+		_click(_menu._start)
+		await _settle()
+		var phrase: Exercises.Exercise = game._progress.exercise
+		_check(_only_visible(game) and root.size.x > root.size.y and phrase != null, "First Phrases opens in landscape")
+		if phrase != null:
+			_check(phrase.kind == Exercises.Kind.FIRST_PHRASES and phrase.clef == clef,
+				"Start launches First Phrases with the chosen clef")
+			_press_first_melody_note(game, phrase)
+			_check(game._progress.completed == 1 and game._staff.visible_measures() == Vector2i(0, 1),
+				"the first written key is accepted with all four notes on one page")
+		piano_rect = game._piano.get_global_rect()
+		if not _headless:
+			var pixels: Rect2 = root.get_final_transform() * piano_rect
+			_check(pixels.size.y >= 0.64 * root.size.y and pixels.size.x >= 0.98 * root.size.x,
+				"the piano fills the same landscape area in First Phrases")
+			await _capture_first_families(game, clef)
+		_system_back()
+		await _settle()
+		_check_settings(Settings.Mode.MELODIES)
+		_check(root.size == _size and first.button_pressed and game._success.is_stopped(),
+			"Back restores portrait and remembers First Phrases")
+
+	var saved := Settings.new(_settings_path)
+	saved.load_settings()
+	_check(saved.melody_kind == Exercises.Kind.FIRST_PHRASES and saved.melody_clef == Notes.Clef.BASS,
+		"First Phrases and its clef survive a settings reload")
+	return piano_rect
+
+
+func _press_first_melody_note(game: Control, exercise: Exercises.Exercise) -> void:
+	var offset := exercise.notes[0].midi - Exercises.first_midi(exercise.clef)
+	var octave := floori(offset / 12.0)
+	var white := Chords.WHITE_PITCHES.find(offset % 12)
+	var key: Rect2
+	var depth := 0.86
+	if white >= 0:
+		key = game._piano.white_rect(octave * 7 + white)
+	else:
+		var black := Chords.BLACK_PITCHES.find(offset % 12)
+		key = game._piano.black_rect(octave * 7 + game._piano.BLACK_BOUNDARIES[black])
+		depth = 0.5
+	var point: Vector2 = game._piano.global_position + Vector2(key.get_center().x, key.size.y * depth)
+	for down in [true, false]:
+		var event := InputEventScreenTouch.new()
+		event.position = point
+		event.pressed = down
+		root.push_input(event, true)
+
+
+func _capture_first_families(game: Control, clef: Notes.Clef) -> void:
+	var generator := Exercises.new()
+	var staff = game._staff
+	var prefix := "treble-" if clef == Notes.Clef.TREBLE else "bass-"
+	for draw in range(MelodyTheory.FIRST_FAMILIES.size()):
+		var sample := generator.next(Exercises.Kind.FIRST_PHRASES, Exercises.Difficulty.BEGINNER, 4, clef)
+		game._show_exercise(sample)
+		var space: float = staff.staff_space() * root.get_final_transform().get_scale().x
+		_check(staff.visible_measures() == Vector2i(0, 1) and space >= 11.0,
+			"all four quarter notes fit legibly at %s" % root.size)
+		await _capture(prefix + sample.template_id, MELODY_OUTPUT)
+
+
 func _check_notes_and_chords() -> void:
 	await _open_mode(Settings.Mode.STAFF)
 	_check_settings(Settings.Mode.STAFF)
 	await _capture("07-staff-settings")
-	for button: Button in _menu._range_buttons:
+	for button: Button in _menu._octave_buttons:
 		_check_text(button)
-	await _activate(_menu._range_buttons[0])
-	_check(_app.preferences.range_mask == 1 and _menu._range_buttons[0].button_pressed, "last octave stays enabled")
-	await _activate(_menu._range_buttons[3])
-	await _activate(_menu._range_buttons[0])
+	await _activate(_menu._octave_buttons[3])
+	_check(_app.preferences.staff_octaves == 0 and _menu._start.disabled and _menu._staff_status.visible,
+		"removing the last octave explains why Start is unavailable")
+	await _activate(_menu._staff_clef_buttons[1])
+	await _activate(_menu._octave_buttons[2])
+	_check(_menu._octave_buttons[2].button_pressed, "octave label selects the region")
 	_click(_menu._start)
 	await _settle()
-	_check(_only_visible(_app._game) and _app._game._staff_mode and _app._game._staff.range_index == 3
+	_check(_only_visible(_app._game) and _app._game._staff_mode and _app._game._staff.target.octave == 3
+		and _app._game._staff.target.clef == Notes.Clef.BASS
 		and root.size == _size, "staff exercise uses selected bass octave in portrait")
 	_system_back()
 	await _settle()
@@ -179,7 +272,7 @@ func _check_notes_and_chords() -> void:
 	_click(_menu._start)
 	await _settle()
 	_check(_only_visible(_app._game) and not _app._game._staff_mode and _app._game._letter_names
-		and root.size == _size and _app.preferences.range_mask == 8, "name exercise uses letters and retains staff ranges")
+		and root.size == _size and _app.preferences.staff_octaves == 1 << 3, "name exercise uses letters and retains staff octaves")
 	_system_back()
 	await _settle()
 	_check_settings(Settings.Mode.NAMES)
@@ -225,13 +318,15 @@ func _check_direct_modes() -> void:
 
 
 func _check_settings(mode: Settings.Mode) -> void:
+	var start_caption := "СТАРТ" if mode == Settings.Mode.STAFF else "Начать"
 	_check(_only_visible(_menu) and _menu._scroll.visible and not _menu._home_scroll.visible
-		and _menu._settings_pages[mode].visible and _menu._start.text == "Начать", "dedicated settings for mode %d" % mode)
+		and _menu._settings_pages[mode].visible and _menu._start.text == start_caption, "dedicated settings for mode %d" % mode)
 	var start: Rect2 = _menu._start.get_global_rect()
 	_check(_menu.get_global_rect().encloses(start) and start.position.y >= _menu._scroll.get_global_rect().end.y,
 		"Start stays inside the viewport below settings")
 	_check(_menu.get_global_rect().encloses(_menu._back.get_global_rect()), "Back stays inside the viewport")
-	_check(_menu._headline.get_global_rect().end.x <= _menu._sound.get_global_rect().position.x,
+	var heading: Label = _menu._title if mode == Settings.Mode.STAFF else _menu._headline
+	_check(heading.get_global_rect().end.x <= _menu._sound.get_global_rect().position.x,
 		"settings heading and sound target do not overlap")
 
 
@@ -245,11 +340,14 @@ func _check_text(button: Button) -> void:
 	for control: Node in button.find_children("*", "Label", true, false):
 		var label := control as Label
 		_check(button.get_global_rect().encloses(label.get_global_rect())
-			and label.get_visible_line_count() == label.get_line_count(), "card text fits: " + label.text)
-	if not button.text.is_empty():
+			and label.get_visible_line_count() == label.get_line_count(), "card text fits: %s (%d/%d lines, card %s, label %s)" % [
+				label.text, label.get_visible_line_count(), label.get_line_count(),
+				button.get_global_rect(), label.get_global_rect()])
+	if not button.text.is_empty() and button.autowrap_mode == TextServer.AUTOWRAP_OFF:
 		var font := button.get_theme_font("font")
-		_check(font.get_string_size(button.text, HORIZONTAL_ALIGNMENT_LEFT, -1, button.get_theme_font_size("font_size")).x
-			+ button.get_theme_stylebox("normal").get_minimum_size().x <= button.size.x, "chip text fits: " + button.text)
+		for line in button.text.split("\n"):
+			_check(font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, button.get_theme_font_size("font_size")).x
+				+ button.get_theme_stylebox("normal").get_minimum_size().x <= button.size.x, "chip text fits: " + line)
 
 
 func _only_visible(screen: Control) -> bool:
@@ -294,7 +392,7 @@ func _settle() -> void:
 		await process_frame
 
 
-func _capture(label: String) -> void:
+func _capture(label: String, directory := OUTPUT) -> void:
 	if _headless:
 		return
 	var focused := root.gui_get_focus_owner()
@@ -303,8 +401,9 @@ func _capture(label: String) -> void:
 	await _settle()
 	await RenderingServer.frame_post_draw
 	var snapshot := root.get_texture().get_image()
-	var path := OUTPUT.path_join("%dx%d-%s.png" % [_size.x, _size.y, label])
-	_check(snapshot.save_png(path) == OK, "screenshot saved: " + path)
+	var dimensions := _size if directory == OUTPUT else root.size
+	var path := directory.path_join("%dx%d-%s.png" % [dimensions.x, dimensions.y, label])
+	_check(snapshot.get_size() == root.size and snapshot.save_png(path) == OK, "screenshot saved: " + path)
 
 
 func _measure_frames() -> void:

@@ -4,7 +4,7 @@ signal menu_requested
 
 const Finish := preload("res://scripts/finish.gd")
 const Notes := preload("res://scripts/notes.gd")
-const Chords := preload("res://scripts/chords.gd")
+const Settings := preload("res://scripts/settings.gd")
 const PianoAudio := preload("res://scripts/piano_audio.gd")
 const NoteBag := preload("res://scripts/note_bag.gd")
 const Staff := preload("res://scripts/staff.gd")
@@ -16,6 +16,9 @@ var audio: PianoAudio
 var _staff_mode := true
 var _letter_names := false
 var _bag := NoteBag.new()
+var _question: Notes.Pitch
+var _staff_pool: Notes.StaffPool
+var _staff_reach := Notes.Reach.STAFF
 var _answer := -1
 var _menu: Button
 var _sound: HeaderButton
@@ -60,18 +63,34 @@ func _ready() -> void:
 	_layout()
 
 
-func start(staff_mode: bool, letter_names: bool, range_mask: int) -> void:
-	_feedback.stop()
-	var ranges: Array[int] = [NoteBag.NO_RANGE]
+func start(preferences: Settings) -> bool:
+	var staff_mode := preferences.mode == Settings.Mode.STAFF
+	var questions: Array[Notes.Pitch] = []
+	var configuration: Array[int] = [int(preferences.letter_names)]
+	var restart_cycle := false
 	if staff_mode:
-		ranges = Notes.enabled_ranges(range_mask)
-	_bag.use_ranges(ranges, not staff_mode and letter_names != _letter_names)
+		var pool := preferences.staff_pool()
+		# A settings change replaces the cached pool even when the user changes back before starting.
+		restart_cycle = _staff_pool != pool
+		_staff_pool = pool
+		questions = pool.pitches
+		configuration = preferences.staff_configuration()
+		if questions.is_empty():
+			return false
+	else:
+		for letter in range(Notes.KEY_COUNT):
+			questions.append(Notes.written_pitch(4, letter, Notes.Clef.TREBLE))
+	_feedback.stop()
+	_bag.use_questions(questions, configuration, restart_cycle)
 	_staff_mode = staff_mode
-	_letter_names = letter_names
+	_letter_names = preferences.letter_names
+	_staff_reach = preferences.staff_reach
 	_staff.visible = staff_mode
 	_octave.visible = staff_mode
 	_note_name.visible = not staff_mode
 	_next_note()
+	_layout()
+	return true
 
 
 func stop() -> void:
@@ -80,13 +99,13 @@ func stop() -> void:
 
 
 func _next_note() -> void:
-	var question := _bag.next()
-	_answer = question.pitch_class
+	_question = _bag.next()
+	var target := _question
+	_answer = target.letter
 	_piano.highlight(-1)
 	if _staff_mode:
-		var range_index := question.range_index
-		_staff.show_note(range_index, _answer)
-		_octave.text = Notes.RANGES[range_index].title
+		_staff.show_note(target)
+		_octave.text = Notes.octave_label(target.octave)
 	else:
 		var names := Notes.LETTERS if _letter_names else Notes.RUSSIAN
 		_note_name.text = names[_answer]
@@ -95,8 +114,9 @@ func _next_note() -> void:
 func _answer_with(pitch_class: int) -> void:
 	if _answer < 0:
 		return
-	var octave: int = Notes.RANGES[_staff.range_index].octave if _staff_mode else 4
-	audio.play_note((octave + 1) * Chords.PITCH_CLASSES + Chords.WHITE_PITCHES[pitch_class])
+	var target := _question
+	var midi := target.midi if pitch_class == _answer else Notes.midi_for(target.octave, pitch_class)
+	audio.play_note(midi)
 	if not _feedback.is_stopped():
 		return
 	var correct := pitch_class == _answer
@@ -116,14 +136,17 @@ func _layout() -> void:
 	_menu.size = Vector2(58.0, 58.0)
 	_sound.position = Vector2(bounds.end.x - 25.0 - _sound.size.x,
 		_menu.position.y + (_menu.size.y - _sound.size.y) * 0.5)
+	var header_bottom := maxf(_menu.get_rect().end.y, _sound.get_rect().end.y)
+	var staff_top := header_bottom + 10.0
 	var header_to_piano := piano_y - _menu.get_rect().end.y
-	_staff.position = Vector2(0.0, piano_y - 335.0 - header_to_piano * 0.10)
-	_staff.size = Vector2(size.x, 260.0)
-	_staff.queue_redraw()
+	var preferred_bottom := piano_y - 109.0 - header_to_piano * 0.10
+	_staff.position = Vector2(0.0, staff_top)
+	_staff.size = Vector2(size.x, maxf(1.0, piano_y - 16.0 - staff_top))
+	_staff.fit_notation(preferred_bottom - staff_top, _staff_reach)
 	_note_name.position = Vector2(0.0, piano_y - 306.0)
 	_note_name.size = Vector2(size.x, 214.0)
 	var piano_margin := size.x * 0.023
 	_piano.position = Vector2(piano_margin, piano_y)
 	_piano.size = Vector2(size.x - piano_margin * 2.0, piano_height)
-	_octave.position = Vector2(0.0, piano_y + piano_height + 27.0)
-	_octave.size = Vector2(size.x, 50.0)
+	_octave.position = Vector2(0.0, piano_y + piano_height + 18.0)
+	_octave.size = Vector2(size.x, 42.0)

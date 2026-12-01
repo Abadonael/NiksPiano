@@ -128,18 +128,20 @@ func _check_menu(menu: Control, settings_path: String) -> void:
 
 
 func _check_progress() -> void:
-	var exercise := Exercises.Exercise.new(Exercises.Kind.PHRASE, Exercises.Difficulty.BEGINNER, 4, Notes.Clef.TREBLE)
+	_game.start(Exercises.Kind.FIRST_PHRASES, Exercises.Difficulty.ADVANCED, 24, Notes.Clef.TREBLE)
+	var exercise := Exercises.Exercise.new(Exercises.Kind.FIRST_PHRASES, Exercises.Difficulty.BEGINNER, 4, Notes.Clef.TREBLE)
 	var measure := Exercises.Measure.new()
 	exercise.measures.append(measure)
-	for pitch: Vector2i in [Vector2i(76, 2), Vector2i(76, 2), Vector2i(74, 1), Vector2i(72, 0)]:
-		exercise.add_event(measure, Exercises.EIGHTH, [Exercises.SpelledNote.new(pitch.x, pitch.y)])
-	exercise.add_event(measure, Exercises.HALF, [])
+	for pitch: Vector2i in [Vector2i(60, 0), Vector2i(60, 0), Vector2i(62, 1), Vector2i(64, 2)]:
+		exercise.add_event(measure, Exercises.QUARTER, [Exercises.SpelledNote.new(pitch.x, pitch.y)])
+	exercise.template_id = "repeated-notes"
+	_expect(Exercises.is_valid(exercise), "repeated First Phrases fixture is musically valid")
 	_game._show_exercise(exercise)
 	var audio := _game.audio
-	var repeated := 76
-	var neighboring := 74
-	var last := 72
-	var wrong_octave := 64
+	var repeated := 60
+	var neighboring := 62
+	var last := 64
+	var wrong_octave := 72
 	audio.set_enabled(true)
 	_suite.note_events.clear()
 	_suite.triad_events.clear()
@@ -157,8 +159,8 @@ func _check_progress() -> void:
 		and _game._staff.note_ink(0) == Finish.SUCCESS_GREEN and _game._staff.note_ink(1) == _game._staff.TARGET_INK,
 		"a held touch sounds the written octave once and leaves the completed note green")
 	await _suite.create_timer(0.84).timeout
-	_expect(_game._progress.exercise == exercise and _game._progress.completed == 1,
-		"holding a written eighth note indefinitely never changes progression")
+	_expect(_game._progress.exercise == exercise and _game._progress.completed == 1 and _game._success.is_stopped(),
+		"holding a written quarter note indefinitely never changes progression")
 	_suite._touch(_key_point(repeated), 0, false)
 	_suite.tap(_key_point(repeated))
 	_expect(_game._progress.completed == 2, "a rapid new press can play the same note again")
@@ -175,7 +177,8 @@ func _check_progress() -> void:
 	await _suite.create_timer(0.42).timeout
 	_expect(_game._progress.exercise == exercise and audio._fades.is_empty(), "completion keeps the staff green and sample tails playing")
 	await _suite.create_timer(0.45).timeout
-	_expect(_game._progress.exercise != exercise and _game._progress.completed == 0
+	_expect(_game._progress.exercise != exercise and _game._progress.exercise.kind == Exercises.Kind.FIRST_PHRASES
+		and _game._progress.exercise.attack_count == 4 and _game._progress.completed == 0
 		and _suite.triad_events.is_empty() and audio._fades.is_empty()
 		and audio._keys[posmod(audio._next_key - 2, audio.KEY_VOICES)].playing,
 		"exercise advances around 800 ms with no triad or sample cutoff")
@@ -309,7 +312,7 @@ func _export_samples(captures: Dictionary) -> void:
 	var generator := Exercises.new()
 	for clef: Notes.Clef in Notes.Clef.values():
 		for level: Exercises.Difficulty in Exercises.Difficulty.values():
-			for kind: Exercises.Kind in Exercises.Kind.values():
+			for kind: Exercises.Kind in [Exercises.Kind.ARPEGGIO, Exercises.Kind.PHRASE, Exercises.Kind.INTERVAL]:
 				var length: int = [16, 12, 4][level]
 				var exercise := generator.next(kind, level, length, clef)
 				var title := "%s %s %s" % ["Treble" if clef == Notes.Clef.TREBLE else "Bass", LEVEL_NAMES[level], KIND_NAMES[kind].to_lower()]

@@ -14,6 +14,7 @@ const INTERVAL_NAMES := [
 		"Малая септима", "Малая септима", "Малая септима", "Большая септима", "Большая септима"],
 ]
 const CLEF_BOTTOM := [30, 18]
+const FIRST_FAMILIES := ["ascending", "descending", "direction-change", "repeated-notes", "small-skip"]
 
 
 func run(suite: SceneTree) -> void:
@@ -23,7 +24,7 @@ func run(suite: SceneTree) -> void:
 	var generator := Exercises.new()
 	for clef: Notes.Clef in Notes.Clef.values():
 		for level: Exercises.Difficulty in Exercises.Difficulty.values():
-			for kind: Exercises.Kind in Exercises.Kind.values():
+			for kind: Exercises.Kind in [Exercises.Kind.ARPEGGIO, Exercises.Kind.PHRASE, Exercises.Kind.INTERVAL]:
 				var lengths := [4] if kind == Exercises.Kind.INTERVAL else Exercises.LENGTHS
 				for length: int in lengths:
 					var catalog: Dictionary[String, bool] = {}
@@ -60,7 +61,71 @@ func run(suite: SceneTree) -> void:
 					var counts := [[6, 8, 24], [2, 4, 4], [4, 9, 5]]
 					suite.expect(catalog.size() == counts[kind][level] and shapes.size() >= 3,
 						"every intended key, chord or interval quality appears at this length and clef")
-	print("Melodies music theory: %d seeded exercises across all kinds, difficulties, clefs and applicable lengths." % total)
+	print("Legacy Melodies theory: %d seeded exercises across all difficulties, clefs and applicable lengths." % total)
+	_check_first_phrases(suite)
+
+
+func _check_first_phrases(suite: SceneTree) -> void:
+	seed(50705)
+	var generator := Exercises.new()
+	for clef: Notes.Clef in Notes.Clef.values():
+		var tonic := 60 if clef == Notes.Clef.TREBLE else 48
+		var bottom_step := -2 if clef == Notes.Clef.TREBLE else 3
+		var previous: Array[int] = []
+		var starts: Dictionary[int, bool] = {}
+		for cycle in range(32):
+			var coverage: Dictionary[String, bool] = {}
+			for draw in range(FIRST_FAMILIES.size()):
+				var phrase := generator.next(Exercises.Kind.FIRST_PHRASES, draw % 3, 24, clef)
+				suite.expect(phrase != null, "First Phrases generator returns an exercise")
+				if phrase == null:
+					return
+				var structure := phrase.selected_length == 4 and phrase.attack_count == 4 and phrase.notes.size() == 4 \
+					and phrase.measures.size() == 1 and phrase.measures[0].events.size() == 4
+				suite.expect(structure, "First Phrases always has four attacks in one bar")
+				if not structure:
+					return
+				_check_measures(suite, phrase, 4, "First Phrases")
+				suite.expect(phrase.key_signature == 0 and phrase.clef == clef, "First Phrases uses the chosen clef without a key signature")
+				var midi: Array[int] = []
+				var degrees: Array[int] = []
+				var measure := phrase.measures[0]
+				var signs := Exercises.accidental_signs(measure, 0)
+				for index in range(4):
+					var note := phrase.notes[index]
+					var degree := [0, 2, 4, 5, 7].find(note.midi - tonic)
+					suite.expect(degree >= 0 and note.letter == degree and note.staff_step(clef) == bottom_step + degree,
+						"natural MIDI pitch reconstructs the written note in the five-note position")
+					suite.expect(measure.events[index].duration == 2 and measure.events[index].pitches == [note]
+						and signs[index] == PackedInt32Array([Exercises.NO_SIGN]), "each attack is an unaltered quarter note")
+					degrees.append(degree)
+					midi.append(note.midi)
+				var family := _first_phrase_family(degrees)
+				suite.expect(family == phrase.template_id and family in FIRST_FAMILIES, "intervals establish the intended contour")
+				suite.expect(midi != previous, "First Phrases never repeats the same phrase immediately")
+				coverage[family] = true
+				starts[midi[0]] = true
+				previous = midi
+			suite.expect(coverage.size() == FIRST_FAMILIES.size(), "every five draws cover all five phrase families")
+		suite.expect(starts.size() == 5, "phrases start on each of the five notes")
+	print("First Phrases theory: 320 seeded phrases across both clefs and 64 shuffle cycles.")
+
+
+static func _first_phrase_family(degrees: Array[int]) -> String:
+	var steps := [degrees[1] - degrees[0], degrees[2] - degrees[1], degrees[3] - degrees[2]]
+	if steps == [1, 1, 1]:
+		return "ascending"
+	if steps == [-1, -1, -1]:
+		return "descending"
+	var sizes := steps.map(func(step: int) -> int: return absi(step))
+	sizes.sort()
+	if sizes == [1, 1, 1]:
+		return "direction-change"
+	if sizes == [0, 1, 1] and absi(degrees[3] - degrees[0]) == 2:
+		return "repeated-notes"
+	if sizes == [1, 1, 2]:
+		return "small-skip"
+	return ""
 
 
 func _check_measures(suite: SceneTree, exercise: Exercises.Exercise, length: int, sample: String) -> void:

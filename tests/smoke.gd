@@ -14,7 +14,7 @@ const MixedAudio := preload("res://tests/mixed_audio.gd")
 const FreePianoSmoke := preload("res://tests/free_piano_smoke.gd")
 const MelodySmoke := preload("res://tests/melody_smoke.gd")
 const CYCLES := 100
-const OUTPUT_DIR := "res://.godot/checks/smoke/0.7.2"
+const OUTPUT_DIR := "res://.godot/checks/smoke/0.7.3"
 const CANCELED_COMPLETION_WATCH_SECONDS := 2.43
 
 var failures := 0
@@ -58,7 +58,9 @@ func _run() -> void:
 	audio.triad_started.connect(func(notes: Array[int]) -> void: triad_events.append(notes))
 
 	expect(menu.visible and not game.visible, "startup shows menu")
-	expect(app.preferences.mode == Settings.Mode.STAFF and not app.preferences.letter_names and app.preferences.range_mask == 1,
+	expect(app.preferences.mode == Settings.Mode.STAFF and not app.preferences.letter_names
+		and app.preferences.staff_octaves == 1 << 4 and app.preferences.staff_clefs == 1 << Notes.Clef.TREBLE
+		and app.preferences.staff_reach == Notes.Reach.STAFF,
 		"first-run settings")
 	expect(app.preferences.chord_mask == 3 and menu._home_scroll.visible and not menu._scroll.visible,
 		"first run shows the workspace with exercise settings closed")
@@ -75,21 +77,25 @@ func _run() -> void:
 	expect(menu._start.get_global_rect().end.y <= menu.size.y, "start fits")
 	expect(menu._scroll.get_global_rect().end.y < menu._start.get_global_rect().position.y, "all staff ranges scroll above fixed Start")
 
-	await scroll_menu_to(menu._range_buttons[0])
-	click(menu._range_buttons[0].get_global_rect().get_center())
-	expect(app.preferences.range_mask == 1 and menu._range_buttons[0].button_pressed, "cannot disable last staff range")
-	await scroll_menu_to(menu._range_buttons[3])
-	click(menu._range_buttons[3].get_global_rect().get_center())
-	await scroll_menu_to(menu._range_buttons[0])
-	click(menu._range_buttons[0].get_global_rect().get_center())
+	await scroll_menu_to(menu._octave_buttons[3])
+	click(menu._octave_buttons[3].get_global_rect().get_center())
+	expect(app.preferences.staff_octaves == 0 and menu._start.disabled
+		and not menu._octave_buttons[3].button_pressed, "deselecting the last octave disables Start")
+	await scroll_menu_to(menu._staff_clef_buttons[1])
+	click(menu._staff_clef_buttons[1].get_global_rect().get_center())
+	await scroll_menu_to(menu._octave_buttons[2])
+	click(menu._octave_buttons[2].get_global_rect().get_center())
+	expect(menu._octave_buttons[2].button_pressed, "octave is selected with a text button")
 	menu._scroll.scroll_vertical = 0
 	await _menu_layout_frame()
-	expect(app.preferences.range_mask == 8, "can enable one range and disable another")
+	expect(app.preferences.staff_octaves == 1 << 3 and app.preferences.staff_clefs == 1 << Notes.Clef.BASS,
+		"can enable one octave and select bass independently")
 
 	click(menu._start.get_global_rect().get_center())
 	expect(game.visible and not menu.visible and game._staff.visible, "staff mode launches from Start")
 	expect(root.size.y > root.size.x, "staff mode stays in portrait")
-	expect(game._staff.range_index == 3 and game._octave.text == "Малая октава", "game uses enabled range")
+	expect(game._staff.target.octave == 3 and game._staff.target.clef == Notes.Clef.BASS
+		and game._octave.text == "Малая октава", "game uses enabled octave and clef")
 	expect(game._octave.get_global_rect().end.y <= game.size.y, "octave label fits below the keyboard")
 	expect(game._staff.get_global_rect().end.y < piano.position.y, "staff is above keyboard")
 	expect(piano.get_global_rect().end.x < game.size.x and piano.position.x < game.size.x * 0.03, "keyboard spans screen")
@@ -162,7 +168,8 @@ func _run() -> void:
 	click(menu._start.get_global_rect().get_center())
 	expect(game._note_name.text == Notes.RUSSIAN[game._answer], "Russian named game starts with matching solfege")
 	expect(root.size.y > root.size.x, "name mode stays in portrait")
-	expect(not game._staff.visible and not game._octave.visible, "name mode hides all staff elements")
+	expect(not game._staff.visible and not game._octave.visible,
+		"name mode hides all staff elements")
 	_check_game_sound(game, [game._note_name, piano], settings_path)
 	_check_cycles("Russian", _named_pitch_ids(), last_staff_key, Notes.RUSSIAN)
 	if DisplayServer.get_name() != "headless":
@@ -191,23 +198,26 @@ func _run() -> void:
 
 	await open_mode(Settings.Mode.STAFF)
 	click(menu._start.get_global_rect().get_center())
-	expect(game._staff.visible and game._staff.range_index == 3 and game._answer != last_letter_key,
-		"switching back to staff rebuilds the enabled pool without repeating the key")
+	expect(game._staff.visible and game._staff.target.octave == 4 and game._staff.target.clef == Notes.Clef.TREBLE
+		and game._answer != last_letter_key,
+		"switching back to staff restores the default pool without repeating the key")
 	click(game._menu.get_global_rect().get_center())
 	await open_mode(Settings.Mode.NAMES)
 
 	var loaded := Settings.new(settings_path)
 	loaded.load_settings()
-	expect(loaded.mode == Settings.Mode.NAMES and loaded.letter_names and loaded.range_mask == 8,
+	expect(loaded.mode == Settings.Mode.NAMES and loaded.letter_names and loaded.staff_configuration() == app.preferences.staff_configuration(),
 		"fresh settings instance loads all note menu choices")
 	var saved := ConfigFile.new()
-	expect(saved.load(settings_path) == OK and saved.get_section_keys("menu").size() == 5,
-		"settings store the mode and four options")
+	expect(saved.load(settings_path) == OK and saved.get_value("staff", "version", 0) == Settings.STAFF_VERSION,
+		"settings store staff preferences under a versioned section")
+	saved.erase_section("staff")
 	saved.set_value("menu", "range_mask", 0)
 	saved.set_value("menu", "chord_mask", 0)
 	saved.save(settings_path)
 	loaded.load_settings()
-	expect(loaded.range_mask == 1, "invalid empty mask recovers to first octave")
+	expect(loaded.staff_octaves == 1 << 4 and loaded.staff_pool().pitches.size() == 7,
+		"invalid legacy mask recovers to all seven notes of the first octave")
 	expect(loaded.chord_mask == 3, "invalid empty chord mask recovers to default groups")
 	saved.erase_section_key("menu", "mode")
 	saved.erase_section_key("menu", "chord_mask")
@@ -220,13 +230,17 @@ func _run() -> void:
 
 	if DisplayServer.get_name() != "headless":
 		menu.hide()
-		game.start(true, false, Notes.ALL_RANGES)
+		var staff_settings := Settings.new()
+		staff_settings.staff_octaves = (1 << 2) | (1 << 5)
+		staff_settings.staff_clefs = Notes.ALL_CLEFS
+		staff_settings.staff_reach = Notes.Reach.THREE
+		game.start(staff_settings)
 		game.show()
-		game._staff.show_note(1, 6)
-		game._octave.text = Notes.RANGES[1].title
+		game._staff.show_note(Notes.written_pitch(5, 6, Notes.Clef.TREBLE))
+		game._octave.text = Notes.octave_label(5)
 		await capture("treble-ledger")
-		game._staff.show_note(2, 0)
-		game._octave.text = Notes.RANGES[2].title
+		game._staff.show_note(Notes.written_pitch(2, 0, Notes.Clef.BASS))
+		game._octave.text = Notes.octave_label(2)
 		await capture("bass-ledger")
 		app._show_menu()
 
@@ -237,7 +251,7 @@ func _run() -> void:
 	audio.fade_keys(PianoAudio.STOP_FADE_SECONDS)
 	await create_timer(0.15).timeout
 
-	print("Checked %s cycles per pool for all %s staff masks and both naming styles." % [CYCLES, Notes.ALL_RANGES])
+	print("Checked %s cycles per pool for Staff Reading and both naming styles." % CYCLES)
 	print("Checked %s cycles per pool for all %s chord group masks." % [CYCLES, Chords.ALL_GROUPS])
 	print("Checked sample loading, playback events, sound persistence and chord transition timing.")
 	print("Smoke checks: %s failures at %s (%s logical)" % [failures, root.size, app.size])
@@ -818,23 +832,29 @@ func _check_pitch_mapping() -> void:
 		[[-2, -4], [-2], [-2], [], [], [], []],
 		[[], [], [], [], [], [], []],
 	]
+	var octaves := [4, 5, 2, 3]
+	var midi_roots := [60, 72, 36, 48]
 	for range_index in range(4):
+		var clef := Notes.Clef.TREBLE if range_index < 2 else Notes.Clef.BASS
 		for key in range(7):
-			var step := Notes.staff_step(range_index, key)
+			var pitch := Notes.written_pitch(octaves[range_index], key, clef)
+			var step := pitch.step
 			expect(step == steps[range_index][key], "staff position %s/%s" % [range_index, key])
 			expect(Notes.ledger_steps(step) == ledger[range_index][key], "ledger lines %s/%s" % [range_index, key])
+			expect(pitch.midi == midi_roots[range_index] + [0, 2, 4, 5, 7, 9, 11][key],
+				"MIDI pitch %s/%s" % [range_index, key])
 
 
 func _check_staff_cycles() -> void:
-	for mask in range(1, Notes.ALL_RANGES + 1):
-		var expected: Array[int] = []
-		for range_index in range(Notes.RANGES.size()):
-			if (mask & (1 << range_index)) != 0:
-				for pitch in range(Notes.KEY_COUNT):
-					expected.append(range_index * Notes.KEY_COUNT + pitch)
-		var previous: int = game._answer
-		game.start(true, false, mask)
-		_check_cycles("staff mask %s" % mask, expected, previous)
+	var expected: Array[int] = []
+	for pitch in app.preferences.staff_pool().pitches:
+		expected.append(pitch.midi * 2 + pitch.clef)
+	expected.sort()
+	for index in range(game._bag._questions.size()):
+		game._next_note()
+	var previous: int = game._answer
+	game._next_note()
+	_check_cycles("staff", expected, previous)
 
 
 func _check_cycles(context: String, expected: Array[int], previous: int, names: Array = []) -> void:
@@ -851,7 +871,7 @@ func _check_cycles(context: String, expected: Array[int], previous: int, names: 
 			expect(pitch != previous, location + " repeats the preceding key")
 			previous = pitch
 			if names.is_empty():
-				drawn.append(game._staff.range_index * Notes.KEY_COUNT + pitch)
+				drawn.append(game._staff.target.midi * 2 + game._staff.target.clef)
 			else:
 				drawn.append(pitch)
 				expect(pitch >= 0 and pitch < names.size() and game._note_name.text == names[pitch],
@@ -866,12 +886,15 @@ func _check_cycles(context: String, expected: Array[int], previous: int, names: 
 
 
 func _check_resume_same_pool() -> void:
-	game.start(true, false, 2)
+	var same_pool := Settings.new()
+	same_pool.staff_octaves = 1 << 5
+	same_pool.staff_reach = Notes.Reach.THREE
+	game.start(same_pool)
 	var scheduled: Array[int] = [game._answer]
 	game._next_note()
 	scheduled.append(game._answer)
 	game.stop()
-	game.start(true, false, 2)
+	game.start(same_pool)
 	for index in range(2, Notes.KEY_COUNT):
 		expect(game._answer != scheduled.back(), "resuming an unfinished cycle does not repeat the key")
 		scheduled.append(game._answer)
@@ -893,27 +916,27 @@ func _check_gameplay_layout() -> void:
 	var header_bottom: float = game._menu.get_rect().end.y
 	var lift := (piano_y - header_bottom) * 0.1
 	var staff: Control = game._staff
-	expect(is_equal_approx(staff.position.y, piano_y - 335.0 - lift), "staff rises by 10 percent of header-to-keyboard space")
+	expect(is_equal_approx(staff.position.y + staff._step_y(0), piano_y - 109.0 - lift),
+		"staff keeps its standard visual position when the notes fit")
 	expect(is_equal_approx(piano.position.y, piano_y)
-		and is_equal_approx(game._octave.position.y, piano_y + piano.size.y + 27.0),
-		"piano and octave label keep their vertical positions")
-	var half_space := Staff.SPACE / 2.0
-	expect(staff.position.y + staff._step_y(11) - half_space > header_bottom
-		and staff.position.y + staff._step_y(-4) + half_space < piano_y,
+		and game._octave.position.y > piano.get_rect().end.y and game._octave.get_rect().end.y <= game.size.y,
+		"piano keeps its position and the octave name fits below it")
+	var limits: Vector2i = Notes.REACH_LIMITS[app.preferences.staff_reach]
+	var half_space: float = staff._space / 2.0
+	expect(staff.position.y + staff._step_y(limits.y) - half_space > header_bottom
+		and staff.position.y + staff._step_y(limits.x) + half_space < piano_y,
 		"highest and lowest notes fit above the piano and below the header")
-	for child in game.get_children():
-		if child is Label and child.visible:
-			expect(child == game._octave, "the octave name is the only visible staff-mode label")
+	expect(game._octave.visible, "direct staff practice displays the written register")
 
 
 func _check_rendered_green(frame: Image, pitch: int) -> void:
 	var staff: Control = game._staff
-	var step := Notes.staff_step(staff.range_index, pitch)
+	var step: int = staff.target.step
 	var note_x := lerpf(50.0, staff.size.x - 50.0, 0.63)
 	var note_y: float = staff._step_y(step)
 	var stem_side := 1.0 if step < 4 else -1.0
-	var stem_x := note_x + stem_side * Staff.SPACE * (Staff.NOTE_WIDTH - Staff.STEM_THICKNESS) * 0.5
-	var stem_y := note_y - stem_side * Staff.SPACE * 2.0
+	var stem_x: float = note_x + stem_side * staff._space * (Staff.NOTE_WIDTH - Staff.STEM_THICKNESS) * 0.5
+	var stem_y: float = note_y - stem_side * staff._space * 2.0
 	var key: Rect2 = piano.white_rect(pitch)
 	var key_face := Vector2(key.get_center().x, key.position.y + key.size.y * 0.8)
 	var green := Finish.SUCCESS_GREEN.to_rgba32()

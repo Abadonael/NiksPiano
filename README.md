@@ -1,6 +1,6 @@
 # Nik's Piano
 
-Nik's Piano 0.7.2 is an offline piano, music trainer, and chord progression editor built with Godot 4.7.2 and GDScript. It uses the Compatibility renderer, with portrait note training, Circle of Fifths, and Harmony Lab, and landscape piano practice.
+Nik's Piano 0.7.5 is an offline piano, music trainer, and chord progression editor built with Godot 4.7.2 and GDScript. It uses the Compatibility renderer, with portrait note training, Circle of Fifths, and Harmony Lab, and landscape piano practice.
 
 ## Run on Windows
 
@@ -17,13 +17,23 @@ $godot = 'C:\path\to\Godot_v4.7.2-stable_win64_console.exe'
 
 **Свободная клавиатура** opens an 88-key piano from A0 to C8. It starts near middle C with the viewport locked for immediate multi-touch playing. Slide a finger across the keys to play a glissando. The bottom of the keyboard plays white keys, while the upper area also plays the black keys you cross. Unlock it to swipe the keyboard, tap or drag the mini-map, or resize the keys with − and +. The app remembers the lock, zoom, and viewport position.
 
-**По нотному стану** uses the checked treble and bass ranges. **По названию** uses Russian solfege or letter names. Each shuffled cycle presents every active note once, with a different piano key on each consecutive question. The menu remembers its choices in `.piano_settings.cfg` in the Windows project folder.
+**По нотному стану** has an A0–C8 octave map for choosing any combination of registers. The map and the octave labels toggle the same selections. Choose treble, bass, or both independently. Each question uses one clef, and each shuffled cycle covers every eligible pitch in each selected clef. The seven white answer keys identify the note name, and the sound uses the displayed octave.
+
+- **Все ноты** shows one written note for direct recognition.
+- **Опорные ноты** uses treble G4, bass F3, and C4 in either clef where the current settings allow.
+- **От опорной ноты** shows a muted landmark and asks for one target a second or third above or below it. The target must be in a selected octave. The reference may be in an adjacent octave and must fit the same clef and ledger limit. Both landmark exercises have on-demand hints.
+
+The ledger choices permit staff steps 0–8, −1–9, −3–11, −5–13, and −7–15, measured from the bottom line. At the widest setting bass reaches G1–A4 and treble E3–F6. The map still shows the entire instrument. Higher and lower notes need more space or octave signs, and octave signs are outside the current exercises. The training audio path plays the exact requested MIDI pitches using the existing samples and their pitch scaling.
+
+Version 0.7.2 selections migrate to **Все ноты** with enough ledger room for all previously selected notes. Mixed legacy selections retain their original octave and clef pairs until the learner changes the octave or clef selection or enables all combinations. The original mask stays in the settings file.
+
+**По названию** uses Russian solfege or letter names. The menu remembers its choices in `.piano_settings.cfg` in the Windows project folder.
 
 **Аккорды** lets you practice 24 major and minor triads grouped by the number of black keys. Play each chord's three notes in any order across either octave. The next chord appears automatically. The menu button restores portrait orientation.
 
-**Мелодии** offers **Арпеджио**, **Музыкальные фразы**, and **Гармонические интервалы**. Choose a difficulty and either treble (C4–B5) or bass (C2–B3). Arpeggios and phrases have a separate length choice of 4, 8, 12, 16, or 24 notes. The menu remembers all four choices, including length while it is hidden for intervals.
+**Мелодии** offers **Первые фразы**, **Чтение мелодий**, **Арпеджио**, and **Гармонические интервалы**. In **Первые фразы**, choose treble (C4–G4) or bass (C3–G3). All four quarter notes appear in one measure. Play them in order at your own pace and press again for a repeated note. The next phrase appears automatically. Shuffled cycles cover ascending steps, descending steps, a change of direction, repeated notes, and a small skip.
 
-Read each complete measure and play the written pitches in order. Longer exercises turn pages automatically. The score uses 4/4 with quarter, half, and flagged eighth notes and quarter and half rests. Play at your own pace. Intervals succeed when both written keys are held together and briefly show their Russian name. The active target is amber, completed notes are green, and a wrong key sounds and briefly flashes red.
+The three established exercises keep their difficulty selection and their two-octave treble (C4–B5) and bass (C2–B3) keyboards. **Арпеджио** and **Чтение мелодий** have a separate length choice of 4, 8, 12, 16, or 24 notes. Longer exercises turn pages automatically. **Гармонические интервалы** succeeds when both written keys are held together and briefly shows the interval's Russian name. The menu remembers the exercise, clef, and legacy settings. The active target is amber, completed notes are green, and a wrong key sounds and briefly flashes red.
 
 **Квинтовый круг** lets you select major keys on the outer ring and relative minor keys on the inner ring. Compare neighboring keys on either ring to see six shared pitches and the one pitch that changes. From a minor key you can also compare its natural scale with the relative major and see how the same seven pitches work around a different tonic. The shared F♯/G♭ and D♯m/E♭m sector lets you switch notation. The app remembers the sector, ring and spelling.
 
@@ -121,7 +131,7 @@ Install the Android export templates matching Godot 4.7.2, OpenJDK 17, and the A
 $godot = 'C:\path\to\Godot_v4.7.2-stable_win64_console.exe'
 New-Item -ItemType Directory -Force -Path builds/android | Out-Null
 & $godot --headless --editor --import --path .
-& $godot --headless --path . --export-debug Android builds/android/NiksPiano-0.7.2-workspace-debug.apk
+& $godot --headless --path . --export-debug Android builds/android/NiksPiano-0.7.5-melodies-debug.apk
 ```
 
 Copy the resulting APK to the phone and open it in the file manager. If prompted, allow installation from that file manager, then tap **Install**. Open **Nik's Piano** from the launcher.
@@ -141,6 +151,9 @@ foreach ($size in '320x640', '360x732', '360x800', '405x720', '405x900', '800x10
     & $godot --path . --resolution $size --script tests/workspace_smoke.gd
 }
 & $godot --headless --path . --script tests/smoke.gd
+& $godot --headless --path . --script tests/staff_smoke.gd
+& $godot --path . --resolution 360x732 --script tests/staff_smoke.gd
+& $godot --path . --resolution 320x640 --script tests/staff_smoke.gd
 & $godot --path . --resolution 320x640 --script tests/smoke.gd
 & $godot --path . --resolution 405x720 --script tests/smoke.gd
 & $godot --path . --resolution 405x900 --script tests/smoke.gd
@@ -157,7 +170,9 @@ foreach ($size in '320x640', '360x732', '360x800', '405x720', '405x900', '800x10
 & $godot --path . --resolution 800x1060 --script tests/harmony_smoke.gd
 ```
 
-Workspace checks cover the seven modules, practice settings, Back navigation, portrait and landscape changes, and responsive layout. The 360×732 window models the usable portrait area of the tested display configuration reported by a Samsung S23. Workspace captures go to `builds/screenshots/0.7.2-workspace/`.
+Workspace checks cover the seven modules, practice settings, Back navigation, portrait and landscape changes, and responsive layout. The 360×732 window models the usable portrait area of the tested display configuration reported by a Samsung S23. Current Workspace regression captures go to `builds/screenshots/0.7.3-workspace-regression/`. Staff captures go to `builds/screenshots/0.7.3-staff/`.
+
+The Workspace suite captures the 0.7.5 Melodies selection and all five First Phrases patterns in both clefs under `builds/screenshots/0.7.5-melodies/`. A graphical run starting at 405×720 captures gameplay at 720×405 after rotation.
 
 Circle checks cover every written major and minor key, both enharmonic spellings, minor scales and triads, accidental cancellation, key comparisons, touch on both rings, settings, navigation, and both exercises.
 

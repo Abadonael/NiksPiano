@@ -7,9 +7,17 @@ const Theory := preload("res://scripts/key_theory.gd")
 
 enum Mode { STAFF, NAMES, CHORDS, FREE_PIANO, MELODIES, CIRCLE, HARMONY_LAB }
 
+const STAFF_VERSION := 2
+const DEFAULT_STAFF_OCTAVES := 1 << 4
+const DEFAULT_STAFF_CLEFS := 1 << Notes.Clef.TREBLE
+const LEGACY_OCTAVES := [4, 5, 2, 3]
+const EXPERIMENTAL_LIMITS := [Vector2i(0, 8), Vector2i(-1, 9), Vector2i(-3, 11), Vector2i(-5, 13), Vector2i(-7, 15)]
+
 var mode := Mode.STAFF
 var letter_names := false
-var range_mask := 1
+var staff_octaves := DEFAULT_STAFF_OCTAVES
+var staff_clefs := DEFAULT_STAFF_CLEFS
+var staff_reach := Notes.Reach.STAFF
 var chord_mask := Chords.DEFAULT_GROUPS
 var sound_enabled := true
 var free_locked := true
@@ -25,6 +33,8 @@ var circle_minor := false
 var harmony_by_measure := true
 
 var _path: String
+var _staff_pool: Notes.StaffPool
+var _staff_pool_configuration: Array[int] = []
 
 
 func _init(path := "") -> void:
@@ -49,7 +59,7 @@ func load_settings() -> void:
 	mode = saved_mode as Mode if saved_mode is int and saved_mode in Mode.values() else fallback
 	letter_names = naming if naming is bool else false
 	sound_enabled = sound if sound is bool else true
-	range_mask = _load_mask(config, "range_mask", Notes.ALL_RANGES, 1)
+	_load_staff(config)
 	chord_mask = _load_mask(config, "chord_mask", Chords.ALL_GROUPS, Chords.DEFAULT_GROUPS)
 	var locked: Variant = config.get_value("free_piano", "locked", true)
 	free_locked = locked if locked is bool else true
@@ -88,10 +98,106 @@ static func _load_mask(config: ConfigFile, key: String, flags: int, fallback: in
 	return mask if mask != 0 else fallback
 
 
-func toggle_range(index: int) -> void:
-	var updated := range_mask ^ (1 << index)
-	if updated != 0:
-		range_mask = updated
+func reset_staff() -> void:
+	staff_octaves = DEFAULT_STAFF_OCTAVES
+	staff_clefs = DEFAULT_STAFF_CLEFS
+	staff_reach = Notes.Reach.STAFF
+
+
+func _load_staff(config: ConfigFile) -> void:
+	reset_staff()
+	match config.get_value("staff", "version", 0):
+		0: _migrate_stable_staff(config)
+		1: _migrate_experimental_staff(config)
+		STAFF_VERSION:
+			var octaves := _staff_value(config, "octaves", 0, Notes.ALL_OCTAVES, -1)
+			var clefs := _staff_value(config, "clefs", 1, Notes.ALL_CLEFS, -1)
+			var reach := _staff_value(config, "reach", Notes.Reach.STAFF, Notes.Reach.FIVE, -1)
+			if octaves >= 0 and (octaves & ~Notes.ALL_OCTAVES) == 0 and clefs >= 0 and reach >= 0:
+				staff_octaves = octaves
+				staff_clefs = clefs
+				staff_reach = reach as Notes.Reach
+
+
+static func _staff_value(config: ConfigFile, key: String, low: int, high: int, fallback: int) -> int:
+	var value: Variant = config.get_value("staff", key, fallback)
+	return value if value is int and value >= low and value <= high else fallback
+
+
+func _migrate_stable_staff(config: ConfigFile) -> void:
+	var mask: Variant = config.get_value("menu", "range_mask", 1)
+	# 0.7.2 saved its factory mask along with unrelated menu preferences.
+	if not (mask is int and mask > 1 and mask < (1 << LEGACY_OCTAVES.size())):
+		return
+	staff_octaves = 0
+	staff_clefs = 0
+	var pairs := 0
+	for index in range(LEGACY_OCTAVES.size()):
+		if (mask & (1 << index)) == 0:
+			continue
+		var octave: int = LEGACY_OCTAVES[index]
+		var clef := Notes.Clef.TREBLE if index < 2 else Notes.Clef.BASS
+		staff_octaves |= 1 << octave
+		staff_clefs |= 1 << clef
+		pairs |= 1 << (octave + int(clef) * 9)
+	staff_reach = Notes.Reach.THREE
+	_keep_legacy_pairs(pairs)
+
+
+func _migrate_experimental_staff(config: ConfigFile) -> void:
+	var octaves := _staff_value(config, "octaves", 0, (1 << 9) - 1, -1)
+	var clefs := _staff_value(config, "clefs", 1, Notes.ALL_CLEFS, -1)
+	var reach := _staff_value(config, "reach", 0, EXPERIMENTAL_LIMITS.size() - 1, -1)
+	if octaves < 0 or clefs < 0 or reach < 0:
+		return
+	staff_octaves = octaves & Notes.ALL_OCTAVES
+	staff_clefs = clefs
+	staff_reach = Notes.Reach.THREE if reach == 4 else Notes.Reach.STAFF
+	var pairs := _staff_value(config, "legacy_pairs", 0, (1 << 18) - 1, 0)
+	if pairs != 0:
+		_keep_legacy_pairs(pairs)
+	var old_limits: Vector2i = EXPERIMENTAL_LIMITS[reach]
+	for pitch in Notes.staff_pool(staff_octaves, staff_clefs, Notes.Reach.THREE).pitches:
+		if pitch.step >= old_limits.x and pitch.step <= old_limits.y:
+			if pairs == 0 or (pairs & _legacy_pair(pitch)) != 0:
+				return
+	# A previously empty range must not start generating questions after migration.
+	for pitch in staff_pool().pitches:
+		staff_octaves &= ~(1 << pitch.octave)
+
+
+func _keep_legacy_pairs(pairs: int) -> void:
+	var conflicts := _conflicting_octaves(staff_reach, pairs)
+	if conflicts != 0:
+		var staff_conflicts := _conflicting_octaves(Notes.Reach.STAFF, pairs)
+		if staff_conflicts != conflicts:
+			staff_reach = Notes.Reach.STAFF
+			conflicts = staff_conflicts
+		staff_octaves &= ~conflicts
+
+
+func _conflicting_octaves(reach: Notes.Reach, pairs: int) -> int:
+	var conflicts := 0
+	for pitch in Notes.staff_pool(staff_octaves, staff_clefs, reach).pitches:
+		if (pairs & _legacy_pair(pitch)) == 0:
+			conflicts |= 1 << pitch.octave
+	return conflicts
+
+
+static func _legacy_pair(pitch: Notes.Pitch) -> int:
+	return 1 << (pitch.octave + int(pitch.clef) * 9)
+
+
+func staff_pool() -> Notes.StaffPool:
+	var configuration := staff_configuration()
+	if configuration != _staff_pool_configuration:
+		_staff_pool = Notes.staff_pool(staff_octaves, staff_clefs, staff_reach)
+		_staff_pool_configuration = configuration
+	return _staff_pool
+
+
+func staff_configuration() -> Array[int]:
+	return [staff_octaves, staff_clefs, staff_reach]
 
 
 func toggle_chord_group(index: int) -> void:
@@ -102,11 +208,18 @@ func toggle_chord_group(index: int) -> void:
 
 func save() -> void:
 	var config := ConfigFile.new()
+	config.load(_path)
 	config.set_value("menu", "mode", mode)
 	config.set_value("menu", "letter_names", letter_names)
-	config.set_value("menu", "range_mask", range_mask)
 	config.set_value("menu", "chord_mask", chord_mask)
 	config.set_value("menu", "sound_enabled", sound_enabled)
+	config.set_value("staff", "version", STAFF_VERSION)
+	config.set_value("staff", "octaves", staff_octaves)
+	config.set_value("staff", "clefs", staff_clefs)
+	config.set_value("staff", "reach", staff_reach)
+	for obsolete in ["exercise", "legacy_pairs"]:
+		if config.has_section_key("staff", obsolete):
+			config.erase_section_key("staff", obsolete)
 	config.set_value("free_piano", "locked", free_locked)
 	config.set_value("free_piano", "zoom", free_zoom)
 	config.set_value("free_piano", "center", free_center)
