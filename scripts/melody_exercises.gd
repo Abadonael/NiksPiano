@@ -5,8 +5,8 @@ const ChordBag := preload("res://scripts/chord_bag.gd")
 const Notes := preload("res://scripts/notes.gd")
 const Theory := preload("res://scripts/key_theory.gd")
 
-enum Kind { ARPEGGIO, PHRASE, INTERVAL, FIRST_PHRASES }
-enum Study { MELODY, SCALE, TRIAD }
+enum Kind { ARPEGGIO, PHRASE, INTERVAL, FIRST_PHRASES, KEY_SIGNATURES }
+enum Study { MELODY, SCALE, TRIAD, SIGN_ORDER }
 enum Difficulty { BEGINNER, INTERMEDIATE, ADVANCED }
 
 const LENGTHS := [4, 8, 12, 16, 24]
@@ -228,6 +228,15 @@ static func accidental_signs(measure: Measure, signature: int) -> Array[PackedIn
 
 static func is_valid(exercise: Exercise) -> bool:
 	var first := first_midi(exercise.clef)
+	if exercise.study == Study.SIGN_ORDER:
+		if (exercise.kind != Kind.KEY_SIGNATURES or exercise.attack_count != 1 or exercise.notes.size() != 1
+				or not exercise.measures.is_empty() or exercise.selected_length != 1 or absi(exercise.key_signature) >= 7):
+			return false
+		var note := exercise.notes[0]
+		var direction := note.accidental
+		return (absi(direction) == 1 and exercise.key_signature * direction >= 0
+			and note.letter == Theory.Tonality.signature_order(direction)[absi(exercise.key_signature)]
+			and note.midi == first + posmod(Chords.WHITE_PITCHES[note.letter] + direction, 12))
 	var attacks := 0
 	var pitches: Array[SpelledNote] = []
 	var pulse_count := exercise.time_signature.x * 8.0 / exercise.time_signature.y
@@ -289,6 +298,21 @@ static func is_valid(exercise: Exercise) -> bool:
 		Kind.INTERVAL:
 			return exercise.key_signature == 0 and exercise.attack_count == 1 and not exercise.interval_name.is_empty() and (
 				exercise.interval_name == name_interval(exercise.notes[0], exercise.notes[1]))
+		Kind.KEY_SIGNATURES:
+			if (exercise.study != Study.SCALE or attacks != 8 or exercise.measures.size() != 2
+					or absi(exercise.key_signature) > 7 or exercise.template_id not in ["ascending", "descending"]):
+				return false
+			var key := Theory.major_by_signature(exercise.key_signature)
+			if exercise.tonic_letter != key.tonic_letter or exercise.key_name != key.russian_name():
+				return false
+			var tonic := first + key.pitch_class(0)
+			for index in range(attacks):
+				var degree := index if exercise.template_id == "ascending" else 7 - index
+				var note := pitches[index]
+				if (note.midi != tonic + key.semitones_at(degree) or note.letter != key.letter_at(degree)
+						or note.accidental != key.alteration_at(degree)):
+					return false
+			return true
 	return false
 
 

@@ -117,6 +117,12 @@ static func major(sector: int, prefer_flats := false) -> Tonality:
 	return Tonality.new(data.x, data.y)
 
 
+static func major_by_signature(signature: int) -> Tonality:
+	assert(absi(signature) <= 7)
+	# Moving one signed step around the circle moves the tonic by a diatonic fifth.
+	return Tonality.new(posmod(4 * signature, 7), signature)
+
+
 static func at_sector(sector: int, prefer_flats: bool, minor: bool) -> Tonality:
 	var key := major(sector, prefer_flats)
 	return key.relative_minor() if minor else key

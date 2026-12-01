@@ -5,6 +5,7 @@ const Menu := preload("res://scripts/menu.gd")
 const Game := preload("res://scripts/game.gd")
 const ChordGame := preload("res://scripts/chord_game.gd")
 const MelodyGame := preload("res://scripts/melody_game.gd")
+const MelodyExercises := preload("res://scripts/melody_exercises.gd")
 const CircleExplorer := preload("res://scripts/circle_explorer.gd")
 const CirclePractice := preload("res://scripts/circle_practice.gd")
 const Theory := preload("res://scripts/key_theory.gd")
@@ -163,8 +164,12 @@ func _show_game() -> void:
 		return
 	if preferences.mode == Settings.Mode.MELODIES:
 		_set_landscape(true)
-		_melody_game.start(preferences.melody_kind, preferences.melody_difficulty,
-			preferences.melody_length, preferences.melody_clef)
+		if preferences.melody_kind == MelodyExercises.Kind.KEY_SIGNATURES:
+			_melody_game.start_key_signatures(preferences.melody_clef, preferences.melody_key_training,
+				preferences.melody_order_limit, preferences.melody_major_signature)
+		else:
+			_melody_game.start(preferences.melody_kind, preferences.melody_difficulty,
+				preferences.melody_length, preferences.melody_clef)
 		_melody_game.show()
 		return
 	_game.show()

@@ -167,7 +167,7 @@ func _check_first_phrases() -> Rect2:
 	var first := _menu._exercise_buttons[Exercises.Kind.FIRST_PHRASES] as Button
 	await _activate(first)
 	_check(first.get_index() == 0 and first.accessibility_name == "Первые фразы",
-		"First Phrases is the first of four exercise choices")
+		"First Phrases stays first among the five exercise choices")
 	_check(not _menu._difficulty_section.is_visible_in_tree() and not _menu._length_section.is_visible_in_tree()
 		and _menu._clef_buttons[0].is_visible_in_tree() and not _menu._start.disabled,
 		"First Phrases offers clef and Start without difficulty or note count")

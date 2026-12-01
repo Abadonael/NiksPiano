@@ -13,6 +13,7 @@ var _exercise: Exercises.Exercise
 var _signs: Array[Array] = []
 var _attack_measures: Array[int] = []
 var _completed := 0
+var _signature := 0
 var _rise := 0.0
 var _drop := 0.0
 
@@ -22,10 +23,14 @@ func show_phrase(exercise: Exercises.Exercise) -> void:
 	_signs.clear()
 	_attack_measures.clear()
 	if exercise != null:
+		_signature = exercise.key_signature
 		var treble := exercise.clef == Notes.Clef.TREBLE
 		_rise = 5.50 if treble else 4.55
 		_drop = 1.70 if treble else 0.50
-		for step in Exercises.signature_steps(exercise.key_signature, exercise.clef):
+		var fitting_signature := _signature
+		if exercise.study == Exercises.Study.SIGN_ORDER:
+			fitting_signature = 7 * exercise.notes[0].accidental
+		for step in Exercises.signature_steps(fitting_signature, exercise.clef):
 			_fit_height(step, 1.90, 1.65)
 		for index in range(exercise.measures.size()):
 			var measure := exercise.measures[index]
@@ -52,6 +57,8 @@ func _fit_height(step: int, rise: float, drop: float) -> void:
 
 func show_progress(completed: int) -> void:
 	_completed = completed
+	if _exercise != null and _exercise.study == Exercises.Study.SIGN_ORDER:
+		_signature = _exercise.key_signature + (_exercise.notes[0].accidental if completed > 0 else 0)
 	queue_redraw()
 
 
@@ -62,6 +69,8 @@ func note_ink(index: int) -> Color:
 
 
 func _header_width() -> float:
+	if _exercise.study == Exercises.Study.SIGN_ORDER:
+		return 14.0
 	var prelude := 4.25 if _exercise.study == Exercises.Study.TRIAD else 5.25
 	return prelude + 0.98 * absi(_exercise.key_signature)
 
@@ -81,7 +90,7 @@ func _notation_height() -> float:
 func staff_space() -> float:
 	if _exercise == null:
 		return 0.0
-	var bars := _exercise.measures.size() if _exercise.study == Exercises.Study.SCALE else 1
+	var bars := _exercise.measures.size() if _exercise.study in [Exercises.Study.SCALE, Exercises.Study.SIGN_ORDER] else 1
 	return maxf(0.0, minf(_notation_height() / (_rise + _drop + 2.0 * VERTICAL_PAD),
 		(size.x - 4.0) / (_header_width() + _bar_width() * bars)))
 
@@ -115,11 +124,13 @@ func _draw() -> void:
 
 
 func _draw_header(left: float, bottom: float, space: float, first_page: bool) -> void:
-	var steps := Exercises.signature_steps(_exercise.key_signature, _exercise.clef)
+	var steps := Exercises.signature_steps(_signature, _exercise.clef)
+	var order := _exercise.study == Exercises.Study.SIGN_ORDER
 	for index in range(steps.size()):
-		_draw_symbol(_accidental(signi(_exercise.key_signature)), left + (2.95 + 0.98 * index) * space,
-			steps[index], bottom, space)
-	if first_page and _exercise.study != Exercises.Study.TRIAD:
+		var revealed := order and _completed > 0 and index == steps.size() - 1
+		_draw_symbol(_accidental(signi(_signature)), left + (2.95 + 0.98 * index) * space,
+			steps[index], bottom, space, Finish.SUCCESS_GREEN if revealed else INK)
+	if first_page and not order and _exercise.study != Exercises.Study.TRIAD:
 		var x := left + (3.47 + 0.98 * steps.size()) * space
 		_draw_symbol(char(0xE080 + _exercise.time_signature.x), x, 6, bottom, space)
 		_draw_symbol(char(0xE080 + _exercise.time_signature.y), x, 2, bottom, space)

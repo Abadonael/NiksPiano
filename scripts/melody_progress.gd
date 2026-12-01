@@ -25,7 +25,12 @@ func press(midi: int, held: Array[int] = []) -> Result:
 			completed = 1
 			return Result.COMPLETE
 		return Result.CORRECT
-	if midi != exercise.notes[completed].midi:
+	var expected := exercise.notes[completed].midi
+	if exercise.study == Exercises.Study.SIGN_ORDER:
+		var low := Exercises.first_midi(exercise.clef)
+		if midi < low or midi >= low + Exercises.KEYBOARD_SIZE or posmod(midi - expected, 12) != 0:
+			return Result.WRONG
+	elif midi != expected:
 		return Result.WRONG
 	completed += 1
 	return Result.COMPLETE if completed == exercise.attack_count else Result.CORRECT

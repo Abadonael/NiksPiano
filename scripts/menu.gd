@@ -10,6 +10,8 @@ const Settings := preload("res://scripts/settings.gd")
 const PianoAudio := preload("res://scripts/piano_audio.gd")
 const Credits := preload("res://scripts/credits.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
+const KeyTraining := preload("res://scripts/key_signature_training.gd")
+const Theory := preload("res://scripts/key_theory.gd")
 const OctaveMap := preload("res://scripts/octave_map.gd")
 const FreeKeyboard := preload("res://scripts/free_keyboard.gd")
 
@@ -28,6 +30,7 @@ const MELODY_CHOICES := [
 	[Exercises.Kind.PHRASE, "Чтение мелодий", "Чтение музыкальных последовательностей", "staff"],
 	[Exercises.Kind.ARPEGGIO, "Арпеджио", "Последовательное исполнение звуков аккорда", "arpeggio"],
 	[Exercises.Kind.INTERVAL, "Гармонические интервалы", "Две одновременно звучащие ноты", "interval"],
+	[Exercises.Kind.KEY_SIGNATURES, "Знаки при ключе", "Диезы, бемоли и гаммы в выбранной тональности", "circle"],
 ]
 const STAFF_OCTAVE_PRESETS := [
 	Settings.DEFAULT_STAFF_OCTAVES,
@@ -70,6 +73,15 @@ var _length_buttons: Array[Button]
 var _clef_buttons: Array[Button]
 var _difficulty_section: VBoxContainer
 var _length_section: VBoxContainer
+var _key_training_section: VBoxContainer
+var _key_training_buttons: Array[Button]
+var _order_settings: VBoxContainer
+var _order_direction_buttons: Array[Button]
+var _order_count_buttons: Array[Button]
+var _scale_settings: VBoxContainer
+var _major_group_buttons: Array[Button]
+var _major_key_groups: Dictionary[int, VBoxContainer]
+var _major_key_buttons: Dictionary[int, Button]
 var _start: Button
 
 
@@ -357,12 +369,62 @@ func _build_melody_settings() -> void:
 		button.pressed.connect(_select_length.bind(count))
 		_length_buttons.append(button)
 
+	_build_key_training_settings(page)
 	var clefs := _choice_row(_section(page, "Нотный ключ"))
 	var clef_group := ButtonGroup.new()
 	for clef: Notes.Clef in Notes.Clef.values():
 		var button := _chip(clefs, "Скрипичный" if clef == Notes.Clef.TREBLE else "Басовый", clef_group)
 		button.pressed.connect(_select_clef.bind(clef))
 		_clef_buttons.append(button)
+
+
+func _build_key_training_settings(page: VBoxContainer) -> void:
+	_key_training_section = _column(page, 22)
+	var studies := _choice_row(_key_training_section)
+	var study_group := ButtonGroup.new()
+	for mode: KeyTraining.Mode in KeyTraining.Mode.values():
+		var caption := "Порядок знаков" if mode == KeyTraining.Mode.ORDER else "Гамма в тональности"
+		var button := _chip(studies, caption, study_group, 26)
+		button.pressed.connect(_select_key_training.bind(mode))
+		_key_training_buttons.append(button)
+
+	_order_settings = _column(_key_training_section, 22)
+	var directions := _choice_row(_section(_order_settings, "Тип знаков"))
+	var direction_group := ButtonGroup.new()
+	for direction: int in [1, -1]:
+		var button := _chip(directions, "Диезы" if direction > 0 else "Бемоли", direction_group)
+		button.pressed.connect(_select_order_direction.bind(direction))
+		_order_direction_buttons.append(button)
+	var counts := _choice_row(_section(_order_settings, "Количество знаков"))
+	counts.add_theme_constant_override("separation", 8)
+	var count_group := ButtonGroup.new()
+	for count in range(1, 8):
+		var button := _chip(counts, str(count), count_group)
+		button.pressed.connect(_select_order_count.bind(count))
+		_order_count_buttons.append(button)
+
+	_scale_settings = _section(_key_training_section, "Мажорная тональность")
+	var groups := _choice_row(_scale_settings)
+	var major_group := ButtonGroup.new()
+	var headings := ["C · Без знаков", "Диезы", "Бемоли"]
+	for index in range(headings.size()):
+		var sign := [0, 1, -1][index] as int
+		var button := _chip(groups, headings[index], major_group, 26)
+		button.pressed.connect(_select_major_group.bind(sign))
+		_major_group_buttons.append(button)
+	var key_group := ButtonGroup.new()
+	for sign: int in [1, -1]:
+		var keys := _column(_scale_settings, 10)
+		_major_key_groups[sign] = keys
+		for counts_in_row in [range(1, 5), range(5, 8)]:
+			var row := _choice_row(keys)
+			for count: int in counts_in_row:
+				var signature := count * sign
+				var key := Theory.major_by_signature(signature)
+				var button := _chip(row, key.note_name(0), key_group)
+				button.accessibility_name = key.russian_name()
+				button.pressed.connect(_select_major_key.bind(signature))
+				_major_key_buttons[signature] = button
 
 
 func _make_scroll(id: String) -> ScrollContainer:
@@ -598,6 +660,33 @@ func _select_naming(letters: bool) -> void:
 func _select_exercise(kind: Exercises.Kind) -> void:
 	preferences.melody_kind = kind
 	_changed()
+	if kind == Exercises.Kind.KEY_SIGNATURES:
+		_scroll.ensure_control_visible.call_deferred(_key_training_buttons[preferences.melody_key_training])
+
+
+func _select_key_training(mode: KeyTraining.Mode) -> void:
+	preferences.melody_key_training = mode
+	_changed()
+
+
+func _select_order_direction(direction: int) -> void:
+	preferences.melody_order_limit = direction * absi(preferences.melody_order_limit)
+	_changed()
+
+
+func _select_order_count(count: int) -> void:
+	preferences.melody_order_limit = signi(preferences.melody_order_limit) * count
+	_changed()
+
+
+func _select_major_group(direction: int) -> void:
+	if direction != signi(preferences.melody_major_signature):
+		_select_major_key(direction)
+
+
+func _select_major_key(signature: int) -> void:
+	preferences.melody_major_signature = signature
+	_changed()
 
 
 func _select_difficulty(level: Exercises.Difficulty) -> void:
@@ -657,10 +746,26 @@ func _refresh() -> void:
 	for index in range(_exercise_buttons.size()):
 		_set_card_selected(_exercise_buttons[index], index == preferences.melody_kind)
 	_select_one(_difficulty_buttons, preferences.melody_difficulty)
-	_difficulty_section.visible = preferences.melody_kind != Exercises.Kind.FIRST_PHRASES
+	_difficulty_section.visible = preferences.melody_kind in [Exercises.Kind.ARPEGGIO, Exercises.Kind.PHRASE, Exercises.Kind.INTERVAL]
 	_length_section.visible = preferences.melody_kind in [Exercises.Kind.ARPEGGIO, Exercises.Kind.PHRASE]
 	_select_one(_length_buttons, Exercises.LENGTHS.find(preferences.melody_length))
 	_select_one(_clef_buttons, preferences.melody_clef)
+	_refresh_key_training()
+
+
+func _refresh_key_training() -> void:
+	_key_training_section.visible = preferences.melody_kind == Exercises.Kind.KEY_SIGNATURES
+	_select_one(_key_training_buttons, preferences.melody_key_training)
+	_order_settings.visible = preferences.melody_key_training == KeyTraining.Mode.ORDER
+	_scale_settings.visible = preferences.melody_key_training == KeyTraining.Mode.SCALE
+	_select_one(_order_direction_buttons, int(preferences.melody_order_limit < 0))
+	_select_one(_order_count_buttons, absi(preferences.melody_order_limit) - 1)
+	var signature := preferences.melody_major_signature
+	_select_one(_major_group_buttons, [0, 1, -1].find(signi(signature)))
+	for direction in _major_key_groups:
+		_major_key_groups[direction].visible = direction == signi(signature)
+	for key in _major_key_buttons:
+		_major_key_buttons[key].set_pressed_no_signal(key == signature)
 
 
 func _refresh_staff() -> void:

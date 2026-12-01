@@ -3,6 +3,7 @@ extends RefCounted
 const Notes := preload("res://scripts/notes.gd")
 const Chords := preload("res://scripts/chords.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
+const KeyTraining := preload("res://scripts/key_signature_training.gd")
 const Theory := preload("res://scripts/key_theory.gd")
 
 enum Mode { STAFF, NAMES, CHORDS, FREE_PIANO, MELODIES, CIRCLE, HARMONY_LAB }
@@ -27,6 +28,9 @@ var melody_kind := Exercises.Kind.ARPEGGIO
 var melody_difficulty := Exercises.Difficulty.BEGINNER
 var melody_length := Exercises.DEFAULT_LENGTH
 var melody_clef := Notes.Clef.TREBLE
+var melody_key_training := KeyTraining.Mode.ORDER
+var melody_order_limit := 3
+var melody_major_signature := 0
 var circle_sector := 0
 var circle_flats := false
 var circle_minor := false
@@ -75,6 +79,13 @@ func load_settings() -> void:
 	var saved_clef: Variant = config.get_value("melodies", "clef", Notes.Clef.TREBLE)
 	melody_length = saved_length if saved_length is int and saved_length in Exercises.LENGTHS else Exercises.DEFAULT_LENGTH
 	melody_clef = saved_clef as Notes.Clef if saved_clef is int and saved_clef in Notes.Clef.values() else Notes.Clef.TREBLE
+	var key_training: Variant = config.get_value("melodies", "key_training", KeyTraining.Mode.ORDER)
+	melody_key_training = (key_training as KeyTraining.Mode if key_training is int and key_training in KeyTraining.Mode.values()
+		else KeyTraining.Mode.ORDER)
+	var order_limit: Variant = config.get_value("melodies", "order_limit", 3)
+	melody_order_limit = order_limit if order_limit is int and order_limit in range(-7, 8) and order_limit != 0 else 3
+	var major_signature: Variant = config.get_value("melodies", "major_signature", 0)
+	melody_major_signature = major_signature if major_signature is int and major_signature in range(-7, 8) else 0
 	var sector: Variant = config.get_value("circle", "sector", 0)
 	var flats: Variant = config.get_value("circle", "prefer_flats", false)
 	var minor: Variant = config.get_value("circle", "minor", false)
@@ -227,6 +238,9 @@ func save() -> void:
 	config.set_value("melodies", "difficulty", melody_difficulty)
 	config.set_value("melodies", "length", melody_length)
 	config.set_value("melodies", "clef", melody_clef)
+	config.set_value("melodies", "key_training", melody_key_training)
+	config.set_value("melodies", "order_limit", melody_order_limit)
+	config.set_value("melodies", "major_signature", melody_major_signature)
 	config.set_value("circle", "sector", circle_sector)
 	config.set_value("circle", "prefer_flats", circle_flats)
 	config.set_value("circle", "minor", circle_minor)

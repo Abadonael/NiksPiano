@@ -7,6 +7,7 @@ const HeaderButton := preload("res://scripts/header_button.gd")
 const Notes := preload("res://scripts/notes.gd")
 const PianoAudio := preload("res://scripts/piano_audio.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
+const KeyTraining := preload("res://scripts/key_signature_training.gd")
 const Progress := preload("res://scripts/melody_progress.gd")
 const MelodyPiano := preload("res://scripts/melody_piano.gd")
 const MelodyStaff := preload("res://scripts/melody_staff.gd")
@@ -20,10 +21,12 @@ var _kind: Exercises.Kind
 var _difficulty: Exercises.Difficulty
 var _length: int
 var _clef: Notes.Clef
+var _key_training: KeyTraining
 var _menu: Button
 var _sound: HeaderButton
 var _symbol: Label
 var _interval_answer: Label
+var _signature_prompt: Label
 var _staff: MelodyStaff
 var _piano: MelodyPiano
 var _success: Timer
@@ -40,6 +43,10 @@ func _ready() -> void:
 	_symbol.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_symbol.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(_symbol)
+	_signature_prompt = Finish.label("", 34)
+	_signature_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_signature_prompt.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(_signature_prompt)
 
 	_staff = MelodyStaff.new()
 	_staff.mouse_filter = MOUSE_FILTER_IGNORE
@@ -64,6 +71,7 @@ func _ready() -> void:
 
 
 func start(kind: Exercises.Kind, difficulty: Exercises.Difficulty, length: int, clef: Notes.Clef) -> void:
+	_key_training = null
 	_kind = kind
 	_difficulty = difficulty
 	_length = length
@@ -72,13 +80,20 @@ func start(kind: Exercises.Kind, difficulty: Exercises.Difficulty, length: int, 
 	_next_exercise()
 
 
+func start_key_signatures(clef: Notes.Clef, mode: KeyTraining.Mode, order_limit: int, major_signature: int) -> void:
+	_key_training = KeyTraining.new(clef, mode, order_limit, major_signature)
+	_success.stop()
+	_next_exercise()
+
+
 func stop() -> void:
 	_success.stop()
+	_key_training = null
 	_show_exercise(null)
 
 
 func _next_exercise() -> void:
-	_show_exercise(_generator.next(_kind, _difficulty, _length, _clef))
+	_show_exercise(_key_training.next() if _key_training != null else _generator.next(_kind, _difficulty, _length, _clef))
 
 
 func _show_exercise(exercise: Exercises.Exercise) -> void:
@@ -86,7 +101,13 @@ func _show_exercise(exercise: Exercises.Exercise) -> void:
 	_staff.show_phrase(exercise)
 	_symbol.text = exercise.chord_symbol if exercise != null else ""
 	_interval_answer.text = ""
+	_signature_prompt.hide()
+	if exercise != null and exercise.kind == Exercises.Kind.KEY_SIGNATURES:
+		_signature_prompt.text = KeyTraining.QUESTION if exercise.study == Exercises.Study.SIGN_ORDER else exercise.key_name
+		_signature_prompt.add_theme_color_override("font_color", Finish.WHITE)
+		_signature_prompt.show()
 	_piano.clear_feedback()
+	_layout()
 
 
 func _answer_with(key: int) -> void:
@@ -105,7 +126,10 @@ func _answer_with(key: int) -> void:
 	_piano.show_feedback(key, result != Progress.Result.WRONG)
 	_staff.show_progress(_progress.completed)
 	if result == Progress.Result.COMPLETE:
-		if exercise.kind == Exercises.Kind.INTERVAL:
+		if exercise.study == Exercises.Study.SIGN_ORDER:
+			_signature_prompt.text = KeyTraining.order_answer(exercise.notes[0])
+			_signature_prompt.add_theme_color_override("font_color", Finish.SUCCESS_GREEN)
+		elif exercise.kind == Exercises.Kind.INTERVAL:
 			_interval_answer.text = exercise.interval_name
 			for note in exercise.notes:
 				var expected := note.midi - first
@@ -127,8 +151,12 @@ func _layout() -> void:
 	_sound.position = Vector2(bounds.end.x - side - target, _menu.position.y)
 	_symbol.position = _menu.position + Vector2(0.0, target + 3.0)
 	_symbol.size = Vector2(target, 40.0)
-	_staff.position = bounds.position + Vector2(rail, 0.0)
-	_staff.size = Vector2(maxf(0.0, bounds.size.x - rail * 2.0), upper)
+	var score_width := maxf(0.0, bounds.size.x - rail * 2.0)
+	var prompt_height := 40.0 if _signature_prompt.visible else 0.0
+	_signature_prompt.position = bounds.position + Vector2(rail, 0.0)
+	_signature_prompt.size = Vector2(score_width, prompt_height)
+	_staff.position = bounds.position + Vector2(rail, prompt_height)
+	_staff.size = Vector2(score_width, upper - prompt_height)
 	_staff.queue_redraw()
 	var answer_height := MelodyStaff.ANSWER_HEIGHT
 	_interval_answer.position = _staff.position + Vector2(0.0, upper - answer_height - MelodyStaff.ANSWER_BOTTOM_MARGIN)
