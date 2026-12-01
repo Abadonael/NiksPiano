@@ -166,7 +166,7 @@ func _show_game() -> void:
 		_set_landscape(true)
 		if preferences.melody_kind == MelodyExercises.Kind.KEY_SIGNATURES:
 			_melody_game.start_key_signatures(preferences.melody_clef, preferences.melody_key_training,
-				preferences.melody_order_limit, preferences.melody_major_signature)
+				preferences.melody_order_limit, preferences.melody_major_signature, preferences.melody_key_reading)
 		else:
 			_melody_game.start(preferences.melody_kind, preferences.melody_difficulty,
 				preferences.melody_length, preferences.melody_clef)

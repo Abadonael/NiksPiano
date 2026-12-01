@@ -76,7 +76,7 @@ func _header_width() -> float:
 
 
 func _bar_width() -> float:
-	if _exercise.study == Exercises.Study.SCALE:
+	if _exercise.study in [Exercises.Study.SCALE, Exercises.Study.KEY_READING]:
 		return SCALE_BAR_SPACE
 	if _exercise.study == Exercises.Study.TRIAD:
 		return INTERVAL_SPACE
@@ -90,7 +90,8 @@ func _notation_height() -> float:
 func staff_space() -> float:
 	if _exercise == null:
 		return 0.0
-	var bars := _exercise.measures.size() if _exercise.study in [Exercises.Study.SCALE, Exercises.Study.SIGN_ORDER] else 1
+	var fit_both_bars := _exercise.study in [Exercises.Study.SCALE, Exercises.Study.SIGN_ORDER, Exercises.Study.KEY_READING]
+	var bars := _exercise.measures.size() if fit_both_bars else 1
 	return maxf(0.0, minf(_notation_height() / (_rise + _drop + 2.0 * VERTICAL_PAD),
 		(size.x - 4.0) / (_header_width() + _bar_width() * bars)))
 
@@ -142,7 +143,7 @@ func _draw_measure(index: int, left: float, bottom: float, space: float) -> void
 	for slot in range(measure.events.size()):
 		var event := measure.events[slot]
 		var x := left + (2.35 + slot * 3.45 + elapsed * 0.25) * space
-		if _exercise.study == Exercises.Study.SCALE:
+		if _exercise.study in [Exercises.Study.SCALE, Exercises.Study.KEY_READING]:
 			x = left + (1.9 + slot * 2.95) * space
 		if event.pitches.is_empty():
 			var rest := "\uE4E4" if event.duration == Exercises.HALF else "\uE4E5"

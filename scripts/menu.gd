@@ -11,6 +11,7 @@ const PianoAudio := preload("res://scripts/piano_audio.gd")
 const Credits := preload("res://scripts/credits.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
 const KeyTraining := preload("res://scripts/key_signature_training.gd")
+const KeyReading := preload("res://scripts/key_signature_reading.gd")
 const Theory := preload("res://scripts/key_theory.gd")
 const OctaveMap := preload("res://scripts/octave_map.gd")
 const FreeKeyboard := preload("res://scripts/free_keyboard.gd")
@@ -30,7 +31,7 @@ const MELODY_CHOICES := [
 	[Exercises.Kind.PHRASE, "Чтение мелодий", "Чтение музыкальных последовательностей", "staff"],
 	[Exercises.Kind.ARPEGGIO, "Арпеджио", "Последовательное исполнение звуков аккорда", "arpeggio"],
 	[Exercises.Kind.INTERVAL, "Гармонические интервалы", "Две одновременно звучащие ноты", "interval"],
-	[Exercises.Kind.KEY_SIGNATURES, "Знаки при ключе", "Диезы, бемоли и гаммы в выбранной тональности", "circle"],
+	[Exercises.Kind.KEY_SIGNATURES, "Знаки при ключе", "Порядок знаков, гаммы и чтение в тональности", "circle"],
 ]
 const STAFF_OCTAVE_PRESETS := [
 	Settings.DEFAULT_STAFF_OCTAVES,
@@ -78,7 +79,9 @@ var _key_training_buttons: Array[Button]
 var _order_settings: VBoxContainer
 var _order_direction_buttons: Array[Button]
 var _order_count_buttons: Array[Button]
-var _scale_settings: VBoxContainer
+var _major_settings: VBoxContainer
+var _reading_settings: VBoxContainer
+var _key_reading_buttons: Array[Button]
 var _major_group_buttons: Array[Button]
 var _major_key_groups: Dictionary[int, VBoxContainer]
 var _major_key_buttons: Dictionary[int, Button]
@@ -380,11 +383,13 @@ func _build_melody_settings() -> void:
 
 func _build_key_training_settings(page: VBoxContainer) -> void:
 	_key_training_section = _column(page, 22)
-	var studies := _choice_row(_key_training_section)
+	var study_rows := _column(_key_training_section, 10)
+	var studies := _choice_row(study_rows)
 	var study_group := ButtonGroup.new()
+	var study_titles := ["Порядок знаков", "Гамма в тональности", "Чтение в тональности"]
 	for mode: KeyTraining.Mode in KeyTraining.Mode.values():
-		var caption := "Порядок знаков" if mode == KeyTraining.Mode.ORDER else "Гамма в тональности"
-		var button := _chip(studies, caption, study_group, 26)
+		var row: Container = study_rows if mode == KeyTraining.Mode.READING else studies
+		var button := _chip(row, study_titles[mode], study_group, 26)
 		button.pressed.connect(_select_key_training.bind(mode))
 		_key_training_buttons.append(button)
 
@@ -403,8 +408,8 @@ func _build_key_training_settings(page: VBoxContainer) -> void:
 		button.pressed.connect(_select_order_count.bind(count))
 		_order_count_buttons.append(button)
 
-	_scale_settings = _section(_key_training_section, "Мажорная тональность")
-	var groups := _choice_row(_scale_settings)
+	_major_settings = _section(_key_training_section, "Мажорная тональность")
+	var groups := _choice_row(_major_settings)
 	var major_group := ButtonGroup.new()
 	var headings := ["C · Без знаков", "Диезы", "Бемоли"]
 	for index in range(headings.size()):
@@ -414,7 +419,7 @@ func _build_key_training_settings(page: VBoxContainer) -> void:
 		_major_group_buttons.append(button)
 	var key_group := ButtonGroup.new()
 	for sign: int in [1, -1]:
-		var keys := _column(_scale_settings, 10)
+		var keys := _column(_major_settings, 10)
 		_major_key_groups[sign] = keys
 		for counts_in_row in [range(1, 5), range(5, 8)]:
 			var row := _choice_row(keys)
@@ -425,6 +430,15 @@ func _build_key_training_settings(page: VBoxContainer) -> void:
 				button.accessibility_name = key.russian_name()
 				button.pressed.connect(_select_major_key.bind(signature))
 				_major_key_buttons[signature] = button
+
+	_reading_settings = _section(_key_training_section, "Способ тренировки")
+	var approaches := _choice_row(_reading_settings)
+	var approach_group := ButtonGroup.new()
+	var approach_titles := ["Закрепление", "Обычное чтение"]
+	for approach: KeyReading.Approach in KeyReading.Approach.values():
+		var button := _chip(approaches, approach_titles[approach], approach_group, 26)
+		button.pressed.connect(_select_key_reading.bind(approach))
+		_key_reading_buttons.append(button)
 
 
 func _make_scroll(id: String) -> ScrollContainer:
@@ -669,6 +683,11 @@ func _select_key_training(mode: KeyTraining.Mode) -> void:
 	_changed()
 
 
+func _select_key_reading(approach: KeyReading.Approach) -> void:
+	preferences.melody_key_reading = approach
+	_changed()
+
+
 func _select_order_direction(direction: int) -> void:
 	preferences.melody_order_limit = direction * absi(preferences.melody_order_limit)
 	_changed()
@@ -757,7 +776,9 @@ func _refresh_key_training() -> void:
 	_key_training_section.visible = preferences.melody_kind == Exercises.Kind.KEY_SIGNATURES
 	_select_one(_key_training_buttons, preferences.melody_key_training)
 	_order_settings.visible = preferences.melody_key_training == KeyTraining.Mode.ORDER
-	_scale_settings.visible = preferences.melody_key_training == KeyTraining.Mode.SCALE
+	_major_settings.visible = preferences.melody_key_training != KeyTraining.Mode.ORDER
+	_reading_settings.visible = preferences.melody_key_training == KeyTraining.Mode.READING
+	_select_one(_key_reading_buttons, preferences.melody_key_reading)
 	_select_one(_order_direction_buttons, int(preferences.melody_order_limit < 0))
 	_select_one(_order_count_buttons, absi(preferences.melody_order_limit) - 1)
 	var signature := preferences.melody_major_signature

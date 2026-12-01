@@ -4,6 +4,7 @@ const Notes := preload("res://scripts/notes.gd")
 const Chords := preload("res://scripts/chords.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
 const KeyTraining := preload("res://scripts/key_signature_training.gd")
+const KeyReading := preload("res://scripts/key_signature_reading.gd")
 const Theory := preload("res://scripts/key_theory.gd")
 
 enum Mode { STAFF, NAMES, CHORDS, FREE_PIANO, MELODIES, CIRCLE, HARMONY_LAB }
@@ -31,6 +32,7 @@ var melody_clef := Notes.Clef.TREBLE
 var melody_key_training := KeyTraining.Mode.ORDER
 var melody_order_limit := 3
 var melody_major_signature := 0
+var melody_key_reading := KeyReading.Approach.REINFORCEMENT
 var circle_sector := 0
 var circle_flats := false
 var circle_minor := false
@@ -86,6 +88,9 @@ func load_settings() -> void:
 	melody_order_limit = order_limit if order_limit is int and order_limit in range(-7, 8) and order_limit != 0 else 3
 	var major_signature: Variant = config.get_value("melodies", "major_signature", 0)
 	melody_major_signature = major_signature if major_signature is int and major_signature in range(-7, 8) else 0
+	var key_reading: Variant = config.get_value("melodies", "key_reading", KeyReading.Approach.REINFORCEMENT)
+	melody_key_reading = (key_reading as KeyReading.Approach if key_reading is int and key_reading in KeyReading.Approach.values()
+		else KeyReading.Approach.REINFORCEMENT)
 	var sector: Variant = config.get_value("circle", "sector", 0)
 	var flats: Variant = config.get_value("circle", "prefer_flats", false)
 	var minor: Variant = config.get_value("circle", "minor", false)
@@ -241,6 +246,7 @@ func save() -> void:
 	config.set_value("melodies", "key_training", melody_key_training)
 	config.set_value("melodies", "order_limit", melody_order_limit)
 	config.set_value("melodies", "major_signature", melody_major_signature)
+	config.set_value("melodies", "key_reading", melody_key_reading)
 	config.set_value("circle", "sector", circle_sector)
 	config.set_value("circle", "prefer_flats", circle_flats)
 	config.set_value("circle", "minor", circle_minor)

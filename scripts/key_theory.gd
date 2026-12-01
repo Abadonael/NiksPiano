@@ -58,6 +58,9 @@ class Tonality:
 	func name() -> String:
 		return "%s — %s" % [short_name(), russian_name()]
 
+	func dual_name() -> String:
+		return "%s · %s" % [short_name(), russian_name()]
+
 	func relative_minor() -> Tonality:
 		return Tonality.new(letter_at(5), signature, true)
 

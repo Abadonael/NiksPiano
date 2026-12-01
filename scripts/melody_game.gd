@@ -8,11 +8,14 @@ const Notes := preload("res://scripts/notes.gd")
 const PianoAudio := preload("res://scripts/piano_audio.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
 const KeyTraining := preload("res://scripts/key_signature_training.gd")
+const KeyReading := preload("res://scripts/key_signature_reading.gd")
+const Theory := preload("res://scripts/key_theory.gd")
 const Progress := preload("res://scripts/melody_progress.gd")
 const MelodyPiano := preload("res://scripts/melody_piano.gd")
 const MelodyStaff := preload("res://scripts/melody_staff.gd")
 const SUCCESS_SECONDS := 0.8
 const BLACK_TOUCH_DP := 40.0
+const SIGNATURE_TITLE_SIZE := 34
 
 var audio: PianoAudio
 var _generator := Exercises.new()
@@ -43,8 +46,9 @@ func _ready() -> void:
 	_symbol.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_symbol.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(_symbol)
-	_signature_prompt = Finish.label("", 34)
+	_signature_prompt = Finish.label("", SIGNATURE_TITLE_SIZE)
 	_signature_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_signature_prompt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_signature_prompt.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(_signature_prompt)
 
@@ -80,8 +84,9 @@ func start(kind: Exercises.Kind, difficulty: Exercises.Difficulty, length: int, 
 	_next_exercise()
 
 
-func start_key_signatures(clef: Notes.Clef, mode: KeyTraining.Mode, order_limit: int, major_signature: int) -> void:
-	_key_training = KeyTraining.new(clef, mode, order_limit, major_signature)
+func start_key_signatures(clef: Notes.Clef, mode: KeyTraining.Mode, order_limit: int, major_signature: int,
+		approach := KeyReading.Approach.REINFORCEMENT) -> void:
+	_key_training = KeyTraining.new(clef, mode, order_limit, major_signature, approach)
 	_success.stop()
 	_next_exercise()
 
@@ -103,7 +108,8 @@ func _show_exercise(exercise: Exercises.Exercise) -> void:
 	_interval_answer.text = ""
 	_signature_prompt.hide()
 	if exercise != null and exercise.kind == Exercises.Kind.KEY_SIGNATURES:
-		_signature_prompt.text = KeyTraining.QUESTION if exercise.study == Exercises.Study.SIGN_ORDER else exercise.key_name
+		_signature_prompt.text = (KeyTraining.QUESTION if exercise.study == Exercises.Study.SIGN_ORDER
+			else Theory.major_by_signature(exercise.key_signature).dual_name())
 		_signature_prompt.add_theme_color_override("font_color", Finish.WHITE)
 		_signature_prompt.show()
 	_piano.clear_feedback()
@@ -152,7 +158,12 @@ func _layout() -> void:
 	_symbol.position = _menu.position + Vector2(0.0, target + 3.0)
 	_symbol.size = Vector2(target, 40.0)
 	var score_width := maxf(0.0, bounds.size.x - rail * 2.0)
-	var prompt_height := 40.0 if _signature_prompt.visible else 0.0
+	if _signature_prompt.visible and not _signature_prompt.text.is_empty():
+		var title_width := _signature_prompt.get_theme_font("font").get_string_size(_signature_prompt.text,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, SIGNATURE_TITLE_SIZE).x
+		var fitted_size := floori(SIGNATURE_TITLE_SIZE * score_width / maxf(1.0, title_width))
+		_signature_prompt.add_theme_font_size_override("font_size", clampi(fitted_size, 18, SIGNATURE_TITLE_SIZE))
+	var prompt_height := maxf(40.0, _signature_prompt.get_minimum_size().y) if _signature_prompt.visible else 0.0
 	_signature_prompt.position = bounds.position + Vector2(rail, 0.0)
 	_signature_prompt.size = Vector2(score_width, prompt_height)
 	_staff.position = bounds.position + Vector2(rail, prompt_height)

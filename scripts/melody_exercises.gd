@@ -6,7 +6,7 @@ const Notes := preload("res://scripts/notes.gd")
 const Theory := preload("res://scripts/key_theory.gd")
 
 enum Kind { ARPEGGIO, PHRASE, INTERVAL, FIRST_PHRASES, KEY_SIGNATURES }
-enum Study { MELODY, SCALE, TRIAD, SIGN_ORDER }
+enum Study { MELODY, SCALE, TRIAD, SIGN_ORDER, KEY_READING }
 enum Difficulty { BEGINNER, INTERMEDIATE, ADVANCED }
 
 const LENGTHS := [4, 8, 12, 16, 24]
@@ -299,6 +299,8 @@ static func is_valid(exercise: Exercise) -> bool:
 			return exercise.key_signature == 0 and exercise.attack_count == 1 and not exercise.interval_name.is_empty() and (
 				exercise.interval_name == name_interval(exercise.notes[0], exercise.notes[1]))
 		Kind.KEY_SIGNATURES:
+			if exercise.study == Study.KEY_READING:
+				return _valid_key_reading(exercise)
 			if (exercise.study != Study.SCALE or attacks != 8 or exercise.measures.size() != 2
 					or absi(exercise.key_signature) > 7 or exercise.template_id not in ["ascending", "descending"]):
 				return false
@@ -314,6 +316,29 @@ static func is_valid(exercise: Exercise) -> bool:
 					return false
 			return true
 	return false
+
+
+static func _valid_key_reading(exercise: Exercise) -> bool:
+	if (exercise.attack_count != 8 or exercise.measures.size() != 2 or absi(exercise.key_signature) > 7
+			or exercise.time_signature != TIME_SIGNATURE or exercise.natural_minor):
+		return false
+	var key := Theory.major_by_signature(exercise.key_signature)
+	if exercise.tonic_letter != key.tonic_letter or exercise.key_name != key.russian_name():
+		return false
+	for measure in exercise.measures:
+		for event in measure.events:
+			if event.duration != QUARTER or event.pitches.size() != 1:
+				return false
+	var lowest := exercise.notes[0].midi
+	var highest := lowest
+	var previous := lowest
+	for note in exercise.notes:
+		if note.accidental != signature_alteration(key.signature, note.letter) or absi(note.midi - previous) > 7:
+			return false
+		lowest = mini(lowest, note.midi)
+		highest = maxi(highest, note.midi)
+		previous = note.midi
+	return highest - lowest <= 12 and posmod(exercise.notes.back().letter - key.tonic_letter, 7) in [0, 2, 4]
 
 
 static func first_midi(clef: Notes.Clef) -> int:

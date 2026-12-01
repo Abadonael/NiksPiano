@@ -4,8 +4,9 @@ const Exercises := preload("res://scripts/melody_exercises.gd")
 const Notes := preload("res://scripts/notes.gd")
 const Theory := preload("res://scripts/key_theory.gd")
 const Chords := preload("res://scripts/chords.gd")
+const KeyReading := preload("res://scripts/key_signature_reading.gd")
 
-enum Mode { ORDER, SCALE }
+enum Mode { ORDER, SCALE, READING }
 
 const QUESTION := "Какой следующий знак?"
 
@@ -16,16 +17,22 @@ var major_signature: int
 var _prefixes: Array[int] = []
 var _previous_prefix := -1
 var _descending := false
+var _reading: KeyReading
 
 
-func _init(notation_clef: Notes.Clef, study_mode: Mode, limit: int, signature: int) -> void:
+func _init(notation_clef: Notes.Clef, study_mode: Mode, limit: int, signature: int,
+		approach := KeyReading.Approach.REINFORCEMENT) -> void:
 	clef = notation_clef
 	mode = study_mode
 	order_limit = limit
 	major_signature = signature
+	if mode == Mode.READING:
+		_reading = KeyReading.new(clef, Theory.major_by_signature(signature), approach)
 
 
 func next() -> Exercises.Exercise:
+	if mode == Mode.READING:
+		return _reading.next()
 	if mode == Mode.ORDER:
 		if _prefixes.is_empty():
 			_prefixes.assign(range(absi(order_limit)))

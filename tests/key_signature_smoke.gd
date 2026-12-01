@@ -3,6 +3,8 @@ extends SceneTree
 const Main := preload("res://main.tscn")
 const Settings := preload("res://scripts/settings.gd")
 const Training := preload("res://scripts/key_signature_training.gd")
+const Reading := preload("res://scripts/key_signature_reading.gd")
+const Theory := preload("res://scripts/key_theory.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
 const Progress := preload("res://scripts/melody_progress.gd")
 const Notes := preload("res://scripts/notes.gd")
@@ -10,6 +12,7 @@ const Chords := preload("res://scripts/chords.gd")
 const MelodyGame := preload("res://scripts/melody_game.gd")
 const Finish := preload("res://scripts/finish.gd")
 const OUTPUT := "res://builds/screenshots/0.7.6-key-signatures"
+const READING_OUTPUT := "res://builds/screenshots/0.7.7-key-reading"
 
 const MAJORS := {
 	-7: [11, "C♭ D♭ E♭ F♭ G♭ A♭ B♭ C♭"],
@@ -37,6 +40,8 @@ const SIGN_ANSWERS := {1: ["F♯", "C♯", "G♯", "D♯", "A♯", "E♯ = F", "
 	-1: ["B♭", "E♭", "A♭", "D♭", "G♭", "C♭ = B", "F♭ = E"]}
 const WHITE := {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 const OFFSETS := [0, 2, 4, 5, 7, 9, 11, 12]
+const RUSSIAN_TONICS := ["До-бемоль", "Соль-бемоль", "Ре-бемоль", "Ля-бемоль", "Ми-бемоль", "Си-бемоль", "Фа",
+	"До", "Соль", "Ре", "Ля", "Ми", "Си", "Фа-диез", "До-диез"]
 
 var _app: Control
 var _menu: Control
@@ -44,6 +49,7 @@ var _game: MelodyGame
 var _checks := 0
 var _failures := 0
 var _graphical: bool
+var _reading_only: bool
 var _portrait: Vector2i
 var _audio_notes: Array[int] = []
 
@@ -53,12 +59,17 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	seed(7701)
 	_graphical = DisplayServer.get_name() != "headless"
+	_reading_only = "--reading" in OS.get_cmdline_user_args()
 	if not _graphical:
 		root.size = Vector2i(320, 640)
 	_portrait = root.size
-	_check_order_theory()
-	_check_scale_theory()
+	if _reading_only:
+		_check_reading_theory()
+	else:
+		_check_order_theory()
+		_check_scale_theory()
 	var folder := "res://.godot/checks/key-signatures/%d" % OS.get_process_id()
 	_check(DirAccess.make_dir_recursive_absolute(folder) == OK, "isolated settings fixture")
 	var settings_path := folder.path_join("settings.cfg")
@@ -69,9 +80,11 @@ func _run() -> void:
 	_game = _app.get_node("MelodyGame")
 	_game.audio.note_started.connect(func(midi: int) -> void: _audio_notes.append(midi))
 	if _graphical:
-		_check(DirAccess.make_dir_recursive_absolute(OUTPUT) == OK, "screenshot directory")
+		_check(DirAccess.make_dir_recursive_absolute(READING_OUTPUT if _reading_only else OUTPUT) == OK, "screenshot directory")
 	await _settle()
-	if _graphical and _portrait.x <= 320:
+	if _reading_only:
+		await _check_reading_games(settings_path)
+	elif _graphical and _portrait.x <= 320:
 		await _small_configuration()
 	else:
 		await _check_games(settings_path)
@@ -79,7 +92,7 @@ func _run() -> void:
 	await create_timer(0.12).timeout
 	_app.queue_free()
 	await _settle()
-	print("Key signatures %dx%d (%s): %d checks, %d failures" % [
+	print("%s %dx%d (%s): %d checks, %d failures" % ["Key reading" if _reading_only else "Key signatures",
 		_portrait.x, _portrait.y, "graphical" if _graphical else "headless", _checks, _failures])
 	quit(int(_failures > 0))
 
@@ -161,6 +174,90 @@ func _check_scale_theory() -> void:
 						"four notes per bar and no redundant accidentals")
 
 
+func _expected_title(signature: int) -> String:
+	var tonic: String = MAJORS[signature][1].get_slice(" ", 0)
+	return "%s major · %s мажор" % [tonic, RUSSIAN_TONICS[signature + 7]]
+
+
+func _check_reading_theory() -> void:
+	for clef: Notes.Clef in Notes.Clef.values():
+		for signature: int in MAJORS:
+			_check(Theory.major_by_signature(signature).dual_name() == _expected_title(signature),
+				"both halves of every displayed key title match the selected written spelling")
+			var names: PackedStringArray = MAJORS[signature][1].split(" ").slice(0, 7)
+			var affected: Array[int] = []
+			for degree in range(7):
+				if names[degree].length() > 1:
+					affected.append(degree)
+			var trials := 15 * maxi(1, affected.size())
+			var ordinary := _check_reading_session(clef, signature, names, affected, Reading.Approach.ORDINARY, trials)
+			var focused := _check_reading_session(clef, signature, names, affected, Reading.Approach.REINFORCEMENT, trials)
+			_check(focused > ordinary if absi(signature) in range(1, 7) else focused == ordinary,
+				"reinforcement raises alteration frequency where possible, including all one-to-six-sign spellings")
+
+
+func _check_reading_session(clef: Notes.Clef, signature: int, names: PackedStringArray, affected: Array[int],
+		approach: Reading.Approach, trials: int) -> int:
+	var session := Training.new(clef, Training.Mode.READING, 3, signature, approach)
+	var use_focus := approach == Reading.Approach.REINFORCEMENT and not affected.is_empty()
+	var low := 60 if clef == Notes.Clef.TREBLE else 36
+	var low_staff_index := 30 if clef == Notes.Clef.TREBLE else 18
+	var signatures: Array = SIGN_STEPS[clef][signi(signature)].slice(0, absi(signature)) if signature else []
+	var patterns := {}
+	var round_focuses: Array[int] = []
+	var previous_focus := -1
+	var previous_melody: Array[int] = []
+	var altered_attacks := 0
+	for run in range(trials):
+		var phrase := session.next()
+		_check(Exercises.is_valid(phrase) and phrase.study == Exercises.Study.KEY_READING and phrase.clef == clef
+			and phrase.key_signature == signature and Exercises.signature_steps(signature, clef) == signatures
+			and phrase.attack_count == 8 and phrase.measures.size() == 2 and phrase.time_signature == Vector2i(4, 4),
+			"a valid two-bar 4/4 exercise keeps the selected key, signature and clef")
+		var tones: Array[int] = []
+		var scale_degrees := PackedInt32Array()
+		for note in phrase.notes:
+			var degree := posmod(note.letter - Notes.LETTERS.find(names[0][0]), 7)
+			var expected := names[degree]
+			var alteration := int(expected.ends_with("♯")) - int(expected.ends_with("♭"))
+			var expected_octave := floori((note.midi - int(WHITE[expected[0]]) - alteration) / 12.0) - 1
+			var step := expected_octave * 7 + Notes.LETTERS.find(expected[0]) - low_staff_index
+			var tonic_offset := note.midi - int(OFFSETS[degree])
+			_check(note.midi in range(low, low + 24) and tonic_offset % 12 == MAJORS[signature][0]
+				and note.written_name() == expected + str(expected_octave) and note.accidental == alteration
+				and note.staff_step(clef) == step and step in range(-3, 12), "exact MIDI and spelling, playable and within one ledger line")
+			tones.append(note.midi)
+			scale_degrees.append(degree)
+			altered_attacks += int(degree in affected)
+		var max_leap := 0
+		for index in range(1, tones.size()):
+			max_leap = maxi(max_leap, absi(tones[index] - tones[index - 1]))
+		_check(tones != previous_melody and max_leap <= 7 and tones.max() - tones.min() <= 12
+			and scale_degrees[-1] in [0, 2, 4], "varied contour, range no greater than an octave and a stable ending")
+		previous_melody = tones
+		patterns[phrase.template_id] = true
+		for measure in phrase.measures:
+			_check(measure.events.size() == 4 and Exercises.accidental_signs(measure, signature)
+				== [PackedInt32Array([3]), PackedInt32Array([3]), PackedInt32Array([3]), PackedInt32Array([3])],
+				"four attacks in each bar and no redundant accidentals")
+			for event in measure.events:
+				_check(event.duration == Exercises.QUARTER and event.pitches.size() == 1, "one quarter note per beat")
+		var focus := int(phrase.template_id.get_slice("-", 1)) if use_focus else -1
+		if use_focus:
+			_check(focus in affected and scale_degrees.count(focus) >= 3 and (focus != previous_focus or affected.size() == 1),
+				"focused patterns revisit an altered degree three or more times and rotate across affected degrees")
+			previous_focus = focus
+			round_focuses.append(focus)
+			if round_focuses.size() == affected.size():
+				round_focuses.sort()
+				_check(round_focuses == affected, "every short cycle covers all altered degrees")
+				round_focuses.clear()
+		else:
+			_check(phrase.template_id.begins_with("ordinary-"), "ordinary reading and C major use the unbiased bag")
+	_check(patterns.size() == (3 * affected.size() if use_focus else 15), "all authored templates in the session are presented")
+	return altered_attacks
+
+
 func _check_games(settings_path: String) -> void:
 	await _open_melodies()
 	var choices: Array[Button] = _menu._exercise_buttons
@@ -175,7 +272,8 @@ func _check_games(settings_path: String) -> void:
 		"First Phrases opens with four connected notes")
 	await _back()
 	await _activate(choices[Exercises.Kind.KEY_SIGNATURES])
-	_check(_menu._order_settings.is_visible_in_tree() and not _menu._scale_settings.is_visible_in_tree()
+	_check(_menu._order_settings.is_visible_in_tree() and not _menu._major_settings.is_visible_in_tree()
+		and not _menu._reading_settings.is_visible_in_tree()
 		and not _menu._difficulty_section.is_visible_in_tree() and not _menu._length_section.is_visible_in_tree(),
 		"order configuration shows only its settings and clef")
 	await _activate(_menu._order_count_buttons[6])
@@ -203,7 +301,8 @@ func _check_games(settings_path: String) -> void:
 	await _back()
 	await _activate(_menu._order_direction_buttons[1])
 	await _activate(_menu._key_training_buttons[Training.Mode.SCALE])
-	_check(_menu._scale_settings.is_visible_in_tree() and not _menu._order_settings.is_visible_in_tree()
+	_check(_menu._major_settings.is_visible_in_tree() and not _menu._order_settings.is_visible_in_tree()
+		and not _menu._reading_settings.is_visible_in_tree()
 		and _menu._major_key_buttons.size() == 14, "scale offers the fourteen written sharp/flat choices plus C")
 	await _start_scale(2, Notes.Clef.TREBLE, "07-d-major-treble")
 	var ascending := _game._progress.exercise
@@ -242,6 +341,122 @@ func _check_games(settings_path: String) -> void:
 		"both exercises' settings persist alongside the selected clef")
 
 
+func _check_reading_games(settings_path: String) -> void:
+	await _open_melodies()
+	await _activate(_menu._exercise_buttons[Exercises.Kind.KEY_SIGNATURES])
+	await _activate(_menu._key_training_buttons[Training.Mode.READING])
+	var studies: Array[Button] = _menu._key_training_buttons
+	_check(studies.size() == 3 and studies[0].text == "Порядок знаков" and studies[1].text == "Гамма в тональности"
+		and studies[2].text == "Чтение в тональности" and studies[2].button_pressed, "all three exercises are available")
+	_check(_menu._reading_settings.is_visible_in_tree() and _menu._major_settings.is_visible_in_tree()
+		and not _menu._order_settings.is_visible_in_tree() and not _menu._difficulty_section.is_visible_in_tree()
+		and not _menu._length_section.is_visible_in_tree() and not _menu._start.disabled, "reading shows its key, approach and clef options")
+	if _graphical and _portrait.x <= 320:
+		await _start_reading(-7, Reading.Approach.ORDINARY, Notes.Clef.TREBLE, "09-small-landscape-c-flat")
+		_check(root.size == Vector2i(_portrait.y, _portrait.x), "small landscape uses the requested viewport")
+		return
+
+	_menu._scroll.ensure_control_visible(_menu._clef_buttons[0])
+	await _settle()
+	await _capture("01-three-exercises")
+	await _start_reading(1, Reading.Approach.REINFORCEMENT, Notes.Clef.TREBLE, "02-reinforcement-g-major")
+	await _back()
+	await _start_reading(2, Reading.Approach.REINFORCEMENT, Notes.Clef.TREBLE, "03-reinforcement-d-major")
+	await _check_continuous_reading()
+	await _back()
+	await _start_reading(-2, Reading.Approach.REINFORCEMENT, Notes.Clef.TREBLE, "04-reinforcement-b-flat")
+	await _back()
+	await _start_reading(2, Reading.Approach.ORDINARY, Notes.Clef.TREBLE, "05-ordinary-d-major")
+	await _back()
+	await _start_reading(-6, Reading.Approach.ORDINARY, Notes.Clef.TREBLE, "06-ordinary-g-flat")
+	await _back()
+	await _start_reading(-6, Reading.Approach.ORDINARY, Notes.Clef.BASS, "07-ordinary-g-flat-bass")
+	await _back()
+	var saved := Settings.new(settings_path)
+	saved.load_settings()
+	_check(saved.melody_key_training == Training.Mode.READING and saved.melody_key_reading == Reading.Approach.ORDINARY
+		and saved.melody_major_signature == -6 and saved.melody_clef == Notes.Clef.BASS, "reading settings reload from disk")
+	await _activate(studies[Training.Mode.SCALE])
+	await _start_scale(6, Notes.Clef.TREBLE, "08-scale-f-sharp-dual-title")
+	await _back()
+
+
+func _start_reading(signature: int, approach: Reading.Approach, clef: Notes.Clef, capture: String) -> void:
+	await _activate(_menu._major_group_buttons[1 if signature > 0 else 2])
+	await _activate(_menu._major_key_buttons[signature])
+	await _activate(_menu._key_reading_buttons[approach])
+	await _activate(_menu._clef_buttons[clef])
+	await _activate(_menu._start)
+	var phrase := _game._progress.exercise
+	var staff := _game._staff
+	var title := _game._signature_prompt
+	var title_size := title.get_theme_font_size("font_size")
+	var title_width := title.get_theme_font("font").get_string_size(title.text, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x
+	_check(_game.visible and phrase != null and phrase.clef == clef and phrase.key_signature == signature
+		and phrase.study == Exercises.Study.KEY_READING and (phrase.template_id.begins_with("ordinary-")
+			== (approach == Reading.Approach.ORDINARY)), "game opens with the selected key, approach and clef")
+	_check(title.text == _expected_title(signature) and title_width <= title.size.x
+		and not title.get_global_rect().intersects(_game._menu.get_global_rect())
+		and not title.get_global_rect().intersects(_game._sound.get_global_rect())
+		and title.get_global_rect().end.y <= staff.get_global_rect().position.y,
+		"complete title '%s' (width %.1f) clears the staff at %.1f and toolbar, label %s" % [
+			title.text, title_width, staff.get_global_rect().position.y, title.get_global_rect()])
+	_check(staff._signature == signature and staff.visible_measures() == Vector2i(0, 2)
+		and staff.note_ink(0) == staff.TARGET_INK, "the rendered staff starts with the selected signature and both bars")
+	var piano := _game._piano
+	for index in range(14):
+		var key := piano.white_rect(index)
+		var target := Vector2(key.get_center().x, key.size.y * 0.85)
+		_check(piano.key_at(target) == int(Chords.WHITE_PITCHES[index % 7]) + floori(index / 7.0) * 12,
+			"each white key's lower touch area matches its sounding pitch")
+	for octave in range(2):
+		for index in range(piano.BLACK_BOUNDARIES.size()):
+			var boundary: int = piano.BLACK_BOUNDARIES[index] + octave * 7
+			var key := piano.black_touch_rect(boundary)
+			var target := Vector2(key.end.x - 0.2, key.get_center().y)
+			_check(piano.key_at(target) == int(Chords.BLACK_PITCHES[index]) + octave * 12
+				and key.encloses(piano.black_rect(boundary)), "each black key responds throughout the existing expanded touch area")
+	await _capture(capture)
+
+
+func _check_continuous_reading() -> void:
+	var low := Exercises.first_midi(Notes.Clef.TREBLE)
+	var tested_repeat := false
+	var altered := {}
+	for round_index in range(6):
+		var phrase := _game._progress.exercise
+		var midi := phrase.notes[0].midi
+		_audio_notes.clear()
+		_play(low + posmod(midi - low + 12, 24))
+		_check(_game._progress.completed == 0 and not _game._piano._red_until.is_empty(), "wrong octave sounds and flashes red")
+		for index in range(phrase.attack_count):
+			var note := phrase.notes[index]
+			if note.accidental != 0:
+				altered[note.letter] = true
+			if not tested_repeat and index + 1 < phrase.attack_count and note.midi == phrase.notes[index + 1].midi:
+				_touch(note.midi, true)
+				_touch(note.midi, true)
+				_check(_game._progress.completed == index + 1 and _audio_notes.count(note.midi) >= 1
+					and _audio_notes.size() == index + 2, "holding a repeated pitch cannot advance through its next note")
+				_touch(note.midi, false)
+				tested_repeat = true
+			else:
+				_play(note.midi)
+			_check(_game._progress.completed == index + 1 and _game._staff.note_ink(index) == Finish.SUCCESS_GREEN
+				and _audio_notes.back() == note.midi, "each press plays exact MIDI and advances the green feedback")
+		_check(not _game._success.is_stopped() and _game._success.wait_time == MelodyGame.SUCCESS_SECONDS,
+			"the final attack starts the existing completion pause")
+		await _game._success.timeout
+		var next := _game._progress.exercise
+		_check(next != phrase and next.template_id != phrase.template_id and next.key_signature == 2
+			and next.clef == Notes.Clef.TREBLE and next.template_id.begins_with("focus-")
+			and _game._signature_prompt.text == "D major · Ре мажор" and _game._progress.completed == 0,
+			"the next phrase starts in the same D-major session and retains the reinforcement approach")
+		if round_index == 2:
+			await _capture("10-later-phrase-d-major")
+	_check(tested_repeat and altered.has(0) and altered.has(3), "separate taps were exercised alongside repeated F sharp and C sharp exposure")
+
+
 func _small_configuration() -> void:
 	await _open_melodies()
 	await _activate(_menu._exercise_buttons[Exercises.Kind.KEY_SIGNATURES])
@@ -265,7 +480,7 @@ func _start_scale(signature: int, clef: Notes.Clef, capture: String) -> void:
 	await _activate(_menu._clef_buttons[clef])
 	await _activate(_menu._start)
 	var scale := _game._progress.exercise
-	_check(scale.clef == clef and scale.key_signature == signature and _game._signature_prompt.text == scale.key_name
+	_check(scale.clef == clef and scale.key_signature == signature and _game._signature_prompt.text == _expected_title(signature)
 		and _game._staff.visible_measures() == Vector2i(0, 2), "chosen clef, signature and both scale bars fit in the game")
 	await _capture(capture)
 
@@ -305,6 +520,11 @@ func _activate(button: Button) -> void:
 
 
 func _play(midi: int) -> void:
+	_touch(midi, true)
+	_touch(midi, false)
+
+
+func _touch(midi: int, pressed: bool) -> void:
 	var piano := _game._piano
 	var offset := midi - Exercises.first_midi(_game._progress.exercise.clef)
 	var octave := floori(offset / 12.0)
@@ -312,11 +532,10 @@ func _play(midi: int) -> void:
 	var rect := piano.white_rect(octave * 7 + white) if white >= 0 else piano.black_rect(
 		octave * 7 + piano.BLACK_BOUNDARIES[Chords.BLACK_PITCHES.find(posmod(offset, 12))])
 	var point := piano.global_position + Vector2(rect.get_center().x, rect.size.y * (0.86 if white >= 0 else 0.5))
-	for pressed in [true, false]:
-		var touch := InputEventScreenTouch.new()
-		touch.position = point
-		touch.pressed = pressed
-		root.push_input(touch, true)
+	var touch := InputEventScreenTouch.new()
+	touch.position = point
+	touch.pressed = pressed
+	root.push_input(touch, true)
 
 
 func _settle() -> void:
@@ -333,7 +552,8 @@ func _capture(filename: String) -> void:
 	await _settle()
 	await RenderingServer.frame_post_draw
 	var image := root.get_texture().get_image()
-	_check(image.get_size() == root.size and image.save_png(OUTPUT.path_join(filename + ".png")) == OK, "screenshot " + filename)
+	var folder := READING_OUTPUT if _reading_only else OUTPUT
+	_check(image.get_size() == root.size and image.save_png(folder.path_join(filename + ".png")) == OK, "screenshot " + filename)
 
 
 func _check(condition: bool, message: String) -> void:
