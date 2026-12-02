@@ -18,14 +18,14 @@ var _rise := 0.0
 var _drop := 0.0
 
 
-func show_interval(clef: Notes.Clef, pitches: Array[Exercises.SpelledNote]) -> void:
-	var notation := Exercises.Exercise.new(Exercises.Kind.INTERVAL, Exercises.Difficulty.BEGINNER, 2, clef)
+func show_interval(clef: Notes.Clef, pitches: Array[Exercises.SpelledNote], span := Vector2i(-2, 10)) -> void:
+	var notation := Exercises.Exercise.new(Exercises.Kind.INTERVAL, Exercises.Difficulty.BEGINNER, pitches.size(), clef)
 	var measure := Exercises.Measure.new()
 	notation.measures.append(measure)
 	notation.add_event(measure, Exercises.WHOLE, pitches)
 	show_phrase(notation)
-	_fit_height(-2, 0.6, 1.65)
-	_fit_height(10, 1.95, 0.6)
+	_fit_height(span.x, 0.6, 1.65)
+	_fit_height(span.y, 1.95, 0.6)
 
 
 func show_phrase(exercise: Exercises.Exercise) -> void:
@@ -165,6 +165,9 @@ func _draw_measure(index: int, left: float, bottom: float, space: float) -> void
 			_draw_symbol(rest, x - 0.5 * space, 4, bottom, space)
 		elif event.pitches.size() == 2:
 			_draw_interval(event, _signs[index][slot], left + 4.65 * space, bottom, space)
+		elif _exercise.kind == Exercises.Kind.INTERVAL:
+			_draw_interval_note(event.pitches[0], _signs[index][slot][0], left + 4.65 * space,
+				event.duration, bottom, space, note_ink(event.attack))
 		elif event.pitches.size() == 3:
 			var chord_x := left + 4.1 * space
 			for voice in range(event.pitches.size()):
@@ -196,6 +199,14 @@ func _draw_interval(event: Exercises.Event, signs: PackedInt32Array, x: float, b
 		_draw_symbol(_accidental(signs[0]), x - column * space, lower, bottom, space)
 	if signs[1] != Exercises.NO_SIGN:
 		_draw_symbol(_accidental(signs[1]), x - 2.15 * space, upper, bottom, space)
+
+
+func _draw_interval_note(pitch: Exercises.SpelledNote, sign: int, x: float, duration: int,
+		bottom: float, space: float, ink: Color) -> void:
+	var step := pitch.staff_step(_exercise.clef)
+	_draw_head(x, step, duration, bottom, space, ink)
+	if sign != Exercises.NO_SIGN:
+		_draw_symbol(_accidental(sign), x - 2.15 * space, step, bottom, space)
 
 
 func _draw_head(x: float, step: int, duration: int, bottom: float, space: float, ink: Color) -> void:

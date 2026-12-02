@@ -153,7 +153,7 @@ func _check_melodies() -> void:
 		if kind == Exercises.Kind.INTERVAL:
 			var interval_game = _app._interval_game
 			_check(_only_visible(interval_game) and root.size.x > root.size.y and interval_game._practice != null
-				and interval_game._practice.clef == Notes.Clef.BASS and interval_game._practice.choices().size() == 7,
+				and interval_game._practice.clef == Notes.Clef.BASS and interval_game._practice.choices().size() == 4,
 				"interval recognition opens with bass clef and the exact profile")
 		else:
 			_check(_only_visible(game) and root.size.x > root.size.y and exercise != null, "melody opens its real landscape game")

@@ -32,7 +32,7 @@ const MELODY_CHOICES := [
 	[Exercises.Kind.FIRST_PHRASES, "Первые фразы", "Четыре связанные ноты: движение вверх, вниз и возвращение", "note"],
 	[Exercises.Kind.PHRASE, "Чтение мелодий", "Движение мелодии, мотивы и скачки", "staff"],
 	[Exercises.Kind.ARPEGGIO, "Арпеджио", "Последовательное исполнение звуков аккорда", "arpeggio"],
-	[Exercises.Kind.INTERVAL, "Гармонические интервалы", "Узнай интервал по двум нотам на стане", "interval"],
+	[Exercises.Kind.INTERVAL, "Гармонические интервалы", "Определи интервал по нотам или построй его на клавиатуре", "interval"],
 	[Exercises.Kind.KEY_SIGNATURES, "Знаки при ключе", "Порядок знаков, гаммы и чтение в тональности", "circle"],
 ]
 const STAFF_OCTAVE_PRESETS := [
@@ -68,9 +68,11 @@ var _chord_buttons: Array[Button]
 var _exercise_buttons: Array[Button]
 var _clef_buttons: Array[Button]
 var _interval_section: VBoxContainer
+var _interval_modes: Array[Button]
 var _interval_profiles: Array[Button]
 var _interval_detail: Label
-var _interval_focus: OptionButton
+var _interval_targets: Array[CheckBox]
+var _interval_all_targets: Button
 var _arpeggio_section: VBoxContainer
 var _arpeggio_toggle: Button
 var _arpeggio_chord_name: Label
@@ -369,36 +371,54 @@ func _build_melody_settings() -> void:
 
 
 func _build_interval_settings(page: VBoxContainer) -> void:
-	_interval_section = _section(page, "Узнай интервал")
-	_interval_section.add_theme_constant_override("separation", 10)
+	_interval_section = _column(page, 10)
+	var exercises := _section(_interval_section, "Упражнение", 24)
+	exercises.add_theme_constant_override("separation", 7)
+	var mode_row := _choice_row(exercises)
+	var modes := ButtonGroup.new()
+	for mode: Intervals.Mode in Intervals.Mode.values():
+		var button := _melodic_chip(mode_row, Intervals.MODE_NAMES[mode], modes, 26)
+		button.pressed.connect(_select_interval_mode.bind(mode))
+		_interval_modes.append(button)
+
+	var profile_section := _section(_interval_section, "Профиль", 24)
+	profile_section.add_theme_constant_override("separation", 7)
 	var profiles := ButtonGroup.new()
-	for row_index in range(2):
-		var row := _choice_row(_interval_section)
-		for column in range(2):
-			var profile: Intervals.Profile = Intervals.Profile.values()[row_index * 2 + column]
-			var button := _melodic_chip(row, Intervals.PROFILE_NAMES[profile], profiles)
-			button.pressed.connect(_select_interval_profile.bind(profile))
-			_interval_profiles.append(button)
-	_interval_detail = _label("", 23, Style.SECTION)
+	var profile_row := _choice_row(profile_section)
+	for profile: Intervals.Profile in Intervals.Profile.values():
+		var button := _melodic_chip(profile_row, Intervals.PROFILE_NAMES[profile], profiles, 24)
+		button.pressed.connect(_select_interval_profile.bind(profile))
+		_interval_profiles.append(button)
+	_interval_detail = _label("", 22, Style.SECTION)
 	_interval_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_interval_section.add_child(_interval_detail)
-	var focus_section := _section(_interval_section, "Что тренируем")
-	focus_section.add_theme_constant_override("separation", 7)
-	_interval_focus = OptionButton.new()
-	_interval_focus.accessibility_name = "Что тренируем"
-	_interval_focus.custom_minimum_size.y = 100
-	_interval_focus.add_theme_font_size_override("font_size", 28)
-	for state in [&"normal", &"hover", &"pressed", &"focus"]:
-		var style := theme.get_stylebox(state, &"Choice").duplicate() as StyleBox
-		style.set_content_margin(SIDE_LEFT, 16)
-		style.set_content_margin(SIDE_RIGHT, 16)
-		_interval_focus.add_theme_stylebox_override(state, style)
-	var popup := _interval_focus.get_popup()
-	popup.add_theme_font_size_override("font_size", 28)
-	popup.add_theme_constant_override("v_separation", 64)
-	popup.add_theme_stylebox_override("panel", Finish.flat(Style.SURFACE, Style.LINE, 10, 2))
-	_interval_focus.item_selected.connect(_select_interval_focus)
-	focus_section.add_child(_interval_focus)
+	profile_section.add_child(_interval_detail)
+
+	var target_header := _choice_row(_interval_section)
+	var target_label := _label("Что тренируем", 24, Style.SECTION, _style.strong_font)
+	target_label.size_flags_horizontal = SIZE_EXPAND_FILL
+	target_header.add_child(target_label)
+	_interval_all_targets = _chip(target_header, "Все", null, 24)
+	_interval_all_targets.set_toggle_mode(false)
+	_interval_all_targets.size_flags_horizontal = SIZE_SHRINK_END
+	_interval_all_targets.custom_minimum_size = Vector2(115, 58)
+	_interval_all_targets.pressed.connect(_select_all_interval_targets)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 4)
+	_interval_section.add_child(grid)
+	for index in range(Intervals.TARGET_NAMES.size()):
+		var target := CheckBox.new()
+		target.text = Intervals.TARGET_NAMES[index]
+		target.custom_minimum_size.y = 82
+		target.size_flags_horizontal = SIZE_EXPAND_FILL
+		target.add_theme_font_size_override("font_size", 28)
+		target.add_theme_constant_override("h_separation", 12)
+		target.add_theme_icon_override("checked", _style.icon("checkbox_checked"))
+		target.add_theme_icon_override("unchecked", _style.icon("checkbox_unchecked"))
+		target.pressed.connect(_toggle_interval_target.bind(index + 2))
+		grid.add_child(target)
+		_interval_targets.append(target)
 
 
 func _build_arpeggio_settings(page: VBoxContainer) -> void:
@@ -1010,8 +1030,19 @@ func _select_interval_profile(profile: Intervals.Profile) -> void:
 	_changed()
 
 
-func _select_interval_focus(index: int) -> void:
-	preferences.intervals.focus = _interval_focus.get_item_id(index)
+func _select_interval_mode(mode: Intervals.Mode) -> void:
+	preferences.intervals.mode = mode
+	_changed()
+
+
+func _toggle_interval_target(number: int) -> void:
+	preferences.intervals.toggle_number(number)
+	_changed()
+
+
+func _select_all_interval_targets() -> void:
+	var config := preferences.intervals
+	config.set_selection(config.numbers())
 	_changed()
 
 
@@ -1087,13 +1118,15 @@ func _refresh() -> void:
 
 func _refresh_intervals() -> void:
 	var config := preferences.intervals
+	_select_one(_interval_modes, config.mode)
 	_select_one(_interval_profiles, config.profile)
 	_interval_detail.text = Intervals.PROFILE_DETAILS[config.profile]
-	_interval_focus.clear()
-	_interval_focus.add_item("Все интервалы", Intervals.ALL_INTERVALS)
-	for number in config.numbers():
-		_interval_focus.add_item(Intervals.FOCUS_NAMES[number - 2], number)
-	_interval_focus.select(_interval_focus.get_item_index(config.focus))
+	var numbers := config.numbers()
+	for index in range(_interval_targets.size()):
+		var number := index + 2
+		var target := _interval_targets[index]
+		target.visible = number in numbers
+		target.set_pressed_no_signal(number in config.selected_numbers)
 
 
 func _refresh_arpeggios() -> void:

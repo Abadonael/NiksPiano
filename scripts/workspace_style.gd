@@ -26,6 +26,8 @@ const SYMBOLS := {
 	"back": '<path d="m14 6-6 6 6 6m-5-6h12"/>',
 	"arrow": '<path d="m10 6 6 6-6 6m5-6H3"/>',
 	"check": '<path d="m5 12 4 4L19 6"/>',
+	"checkbox_checked": '<rect x="4" y="4" width="16" height="16" rx="3" fill="#21575c" stroke="#81c5c4"/><path d="m8 12 3 3 5-6"/>',
+	"checkbox_unchecked": '<rect x="4" y="4" width="16" height="16" rx="3" stroke="#789a9f"/>',
 }
 
 var _icons: Dictionary[String, Texture2D]

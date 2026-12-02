@@ -3,38 +3,57 @@ extends RefCounted
 const Notes := preload("res://scripts/notes.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
 
-enum Profile { CLOSE, THROUGH_FIFTH, THROUGH_OCTAVE, EXACT }
+enum Mode { RECOGNITION, CONSTRUCTION }
+enum Profile { THROUGH_FIFTH, THROUGH_OCTAVE, EXACT }
 enum Quality { INVALID, MAJOR, MINOR, PERFECT }
-enum Stage { NUMBER, QUALITY, RECOGNITION, COMPLETE }
-enum Result { IGNORED, WRONG, QUALITY_REQUIRED, COMPLETE }
+enum Result { IGNORED, WRONG, COMPLETE }
 
-const PROFILE_NAMES := ["Близкие", "До квинты", "До октавы", "Точное определение"]
-const PROFILE_DETAILS := ["Секунды и терции", "Секунды, терции, кварты и квинты", "Секунды — октавы",
+const MODE_NAMES := ["Узнай интервал", "Построй интервал"]
+const PROFILE_NAMES := ["До квинты", "До октавы", "Точное определение"]
+const PROFILE_DETAILS := ["Секунды — квинты · номер интервала", "Секунды — октавы · номер интервала",
 	"Секунды — октавы · номер и вид интервала"]
-const MAX_NUMBERS := [3, 5, 8, 8]
+const MAX_NUMBERS := [5, 8, 8]
 const NUMBER_NAMES := ["Секунда", "Терция", "Кварта", "Квинта", "Секста", "Септима", "Октава"]
-const FOCUS_NAMES := ["Секунды", "Терции", "Кварты", "Квинты", "Сексты", "Септимы", "Октавы"]
+const TARGET_NAMES := ["Секунды", "Терции", "Кварты", "Квинты", "Сексты", "Септимы", "Октавы"]
+const PROMPT_NUMBERS := ["секунду", "терцию", "кварту", "квинту", "сексту", "септиму", "октаву"]
 const QUALITY_NAMES := ["", "Большая", "Малая", "Чистая"]
+const PROMPT_QUALITIES := ["", "большую", "малую", "чистую"]
 const MAJOR_OR_PERFECT_SEMITONES := [2, 4, 5, 7, 9, 11, 12]
 const STAFF_MIN := -2
 const STAFF_MAX := 10
-const ALL_INTERVALS := 0
 
 
 class Configuration:
-	var profile := Profile.CLOSE
-	var focus := ALL_INTERVALS
+	var mode := Mode.RECOGNITION
+	var profile := Profile.THROUGH_FIFTH
+	var selected_numbers: Array[int] = [2, 3, 4, 5]
 	var clef := Notes.Clef.TREBLE
 
 	func select_profile(value: Profile) -> void:
 		profile = value
-		if focus != ALL_INTERVALS and focus not in numbers():
-			focus = ALL_INTERVALS
+		set_selection(selected_numbers)
 
 	func numbers() -> Array[int]:
 		var values: Array[int] = []
 		values.assign(range(2, MAX_NUMBERS[profile] + 1))
 		return values
+
+	func set_selection(selection: Array) -> void:
+		var allowed := numbers()
+		var retained: Array[int] = []
+		for number in allowed:
+			if selection.has(number):
+				retained.append(number)
+		selected_numbers = allowed if retained.is_empty() else retained
+
+	func toggle_number(number: int) -> void:
+		if number not in numbers():
+			return
+		if number not in selected_numbers:
+			selected_numbers.append(number)
+			selected_numbers.sort()
+		elif selected_numbers.size() > 1:
+			selected_numbers.erase(number)
 
 
 class Question:
@@ -48,7 +67,13 @@ class Question:
 		quality = identity.y as Quality
 
 	func full_name() -> String:
-		return "%s %s" % [QUALITY_NAMES[quality], NUMBER_NAMES[number - 2].to_lower()]
+		return name_for(Vector2i(number, quality))
+
+	static func name_for(identity: Vector2i) -> String:
+		return "%s %s" % [QUALITY_NAMES[identity.y], NUMBER_NAMES[identity.x - 2].to_lower()]
+
+	func written_pair() -> String:
+		return "%s–%s" % [pitches[0].written_name(), pitches[1].written_name()]
 
 	func midi_pitches() -> Array[int]:
 		return [pitches[0].midi, pitches[1].midi]
@@ -60,6 +85,7 @@ class ShuffleBag:
 	var _previous: Variant
 
 	func _init(source: Array) -> void:
+		assert(not source.is_empty())
 		_source = source
 
 	func draw() -> Variant:
@@ -88,38 +114,42 @@ class Examples:
 
 
 var question: Question
-var stage: Stage
+var complete: bool
 var clef: Notes.Clef
+var mode: Mode
+var keyboard_base: int
 var _profile: Profile
-var _focus: int
 var _numbers: Array[int]
 var _number_bag: ShuffleBag
-var _recognition_bag: ShuffleBag
 var _qualities: Dictionary[int, ShuffleBag] = {}
 var _examples: Dictionary[Vector2i, Examples] = {}
-var _first_stage: Stage
+var _identities: Array[Vector2i] = []
+var _choices: Array[String] = []
+var _correct_index: int
 
 
 func _init(config: Configuration) -> void:
 	clef = config.clef
+	mode = config.mode
+	keyboard_base = Exercises.first_midi(clef)
 	_profile = config.profile
 	_numbers = config.numbers()
-	_focus = config.focus if config.focus in _numbers else ALL_INTERVALS
-	var numbers_to_draw := _numbers.duplicate()
-	if _focus != ALL_INTERVALS:
-		if _profile == Profile.EXACT and not is_perfect_number(_focus):
-			_first_stage = Stage.QUALITY
-		else:
-			_first_stage = Stage.RECOGNITION
-			_recognition_bag = ShuffleBag.new([true, false])
-			numbers_to_draw.erase(_focus)
-	_number_bag = ShuffleBag.new(numbers_to_draw)
-	_build_examples()
+	for number in _numbers:
+		for quality in qualities_for(number):
+			_identities.append(Vector2i(number, quality))
+	_number_bag = ShuffleBag.new(config.selected_numbers.duplicate())
+	_build_examples(config.selected_numbers)
 	next_question()
 
 
 static func is_perfect_number(number: int) -> bool:
 	return number in [4, 5, 8]
+
+
+static func qualities_for(number: int) -> Array[Quality]:
+	if is_perfect_number(number):
+		return [Quality.PERFECT]
+	return [Quality.MAJOR, Quality.MINOR]
 
 
 static func classify(lower: Exercises.SpelledNote, upper: Exercises.SpelledNote) -> Vector2i:
@@ -134,36 +164,40 @@ static func classify(lower: Exercises.SpelledNote, upper: Exercises.SpelledNote)
 	return Vector2i(number, Quality.MINOR) if delta == -1 else Vector2i.ZERO
 
 
-func _build_examples() -> void:
+func _build_examples(selected: Array[int]) -> void:
 	var natural: Dictionary[Vector2i, Array] = {}
 	var altered: Dictionary[Vector2i, Array] = {}
-	for number in _numbers:
-		var qualities := [Quality.PERFECT] if is_perfect_number(number) else [Quality.MAJOR, Quality.MINOR]
+	for number in selected:
+		var qualities := qualities_for(number)
 		_qualities[number] = ShuffleBag.new(qualities)
-		for quality: Quality in qualities:
+		for quality in qualities:
 			var identity := Vector2i(number, quality)
 			natural[identity] = []
 			altered[identity] = []
-	# C4–A5 in treble and E2–C4 in bass. The endpoints need one ledger line.
+	# Use the approved staff span for recognition and the fixed two-octave keyboard for construction.
+	var construction := mode == Mode.CONSTRUCTION
 	var bottom_letter := 4 * Notes.KEY_COUNT + 2 if clef == Notes.Clef.TREBLE else 2 * Notes.KEY_COUNT + 4
-	for number in _numbers:
+	var first := (floori(keyboard_base / 12.0) - 1) * Notes.KEY_COUNT if construction else bottom_letter + STAFF_MIN
+	var last := first + 2 * Notes.KEY_COUNT - 1 if construction else bottom_letter + STAFF_MAX
+	for number in selected:
 		var offset := number - 1
-		for lower_step in range(STAFF_MIN, STAFF_MAX - offset + 1):
-			var position := bottom_letter + lower_step
+		for position in range(first, last - offset + 1):
 			_add_example(position, position + offset, 0, 0, natural)
 			if _profile == Profile.EXACT:
 				for sign in [-1, 1]:
-					_add_example(position, position + offset, sign, 0, altered)
 					_add_example(position, position + offset, 0, sign, altered)
+					if not construction:
+						_add_example(position, position + offset, sign, 0, altered)
 	for identity in natural:
-		assert(not natural[identity].is_empty())
 		_examples[identity] = Examples.new(natural[identity], altered[identity])
 
 
-static func _add_example(lower_position: int, upper_position: int, lower_sign: int, upper_sign: int,
+func _add_example(lower_position: int, upper_position: int, lower_sign: int, upper_sign: int,
 		pools: Dictionary[Vector2i, Array]) -> void:
 	var lower := _spell(lower_position, lower_sign)
 	var upper := _spell(upper_position, upper_sign)
+	if mode == Mode.CONSTRUCTION and (lower.midi < keyboard_base or upper.midi >= keyboard_base + Exercises.KEYBOARD_SIZE):
+		return
 	var identity := classify(lower, upper)
 	if identity != Vector2i.ZERO:
 		pools[identity].append(Question.new(lower, upper, identity))
@@ -176,49 +210,69 @@ static func _spell(position: int, accidental: int) -> Exercises.SpelledNote:
 
 
 func next_question() -> void:
-	stage = _first_stage
-	var number := _focus
-	if stage == Stage.NUMBER or (stage == Stage.RECOGNITION and not _recognition_bag.draw()):
-		number = _number_bag.draw()
+	complete = false
+	var number: int = _number_bag.draw()
 	var quality: int = _qualities[number].draw()
-	question = _examples[Vector2i(number, quality)].draw()
+	var identity := Vector2i(number, quality)
+	question = _examples[identity].draw()
+	_choices.clear()
+	if mode == Mode.RECOGNITION:
+		_build_choices(identity)
+
+
+func _build_choices(identity: Vector2i) -> void:
+	if _profile != Profile.EXACT:
+		for number in _numbers:
+			_choices.append(NUMBER_NAMES[number - 2])
+		_correct_index = identity.x - 2
+		return
+
+	var choices: Array[Vector2i] = [identity]
+	var nearby: Array[Vector2i] = []
+	var other: Array[Vector2i] = []
+	for candidate in _identities:
+		if candidate == identity:
+			continue
+		if candidate.x == identity.x:
+			choices.append(candidate)
+		elif absi(candidate.x - identity.x) <= 1:
+			nearby.append(candidate)
+		else:
+			other.append(candidate)
+	nearby.shuffle()
+	other.shuffle()
+	nearby.append_array(other)
+	choices.append_array(nearby.slice(0, 4 - choices.size()))
+	choices.shuffle()
+	_correct_index = choices.find(identity)
+	for choice in choices:
+		_choices.append(Question.name_for(choice))
 
 
 func prompt() -> String:
-	match stage:
-		Stage.QUALITY: return "Какого вида интервал?"
-		Stage.RECOGNITION: return "Это %s?" % NUMBER_NAMES[_focus - 2].to_lower()
-		_: return "Какой это интервал?"
+	if mode == Mode.RECOGNITION:
+		return "Какой это интервал?"
+	var number: String = PROMPT_NUMBERS[question.number - 2]
+	var specification := "%s %s" % [PROMPT_QUALITIES[question.quality], number] if _profile == Profile.EXACT else number
+	return "Построй %s вверх" % specification
 
 
 func choices() -> Array[String]:
-	var labels: Array[String] = []
-	match stage:
-		Stage.NUMBER:
-			for number in _numbers:
-				labels.append(NUMBER_NAMES[number - 2])
-		Stage.QUALITY:
-			labels.assign(QUALITY_NAMES.slice(Quality.MAJOR, Quality.PERFECT + 1 if _focus == ALL_INTERVALS else Quality.PERFECT))
-		Stage.RECOGNITION:
-			labels = ["Да", "Нет"]
-	return labels
+	return _choices
 
 
 func answer(index: int) -> Result:
-	if index < 0 or index >= choices().size():
+	if complete or mode != Mode.RECOGNITION or index not in range(_choices.size()):
 		return Result.IGNORED
-	match stage:
-		Stage.NUMBER:
-			if _numbers[index] != question.number:
-				return Result.WRONG
-			if _profile == Profile.EXACT:
-				stage = Stage.QUALITY
-				return Result.QUALITY_REQUIRED
-		Stage.QUALITY:
-			if index + Quality.MAJOR != question.quality:
-				return Result.WRONG
-		Stage.RECOGNITION:
-			if (index == 0) != (question.number == _focus):
-				return Result.WRONG
-	stage = Stage.COMPLETE
-	return Result.COMPLETE
+	return _check_answer(index == _correct_index)
+
+
+func press_pitch(midi: int) -> Result:
+	if complete or mode != Mode.CONSTRUCTION or midi < keyboard_base or midi >= keyboard_base + Exercises.KEYBOARD_SIZE:
+		return Result.IGNORED
+	return _check_answer(midi == question.pitches[1].midi)
+
+
+func _check_answer(correct: bool) -> Result:
+	complete = correct
+	return Result.COMPLETE if correct else Result.WRONG
