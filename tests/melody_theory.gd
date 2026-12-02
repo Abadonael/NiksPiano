@@ -1,11 +1,10 @@
 extends RefCounted
 
 const Exercises := preload("res://scripts/melody_exercises.gd")
+const MelodicReading := preload("res://scripts/melodic_reading.gd")
 const Notes := preload("res://scripts/notes.gd")
 const Chords := preload("res://scripts/chords.gd")
 const TRIALS := 160
-const SIGNATURES := {"C major": 0, "A minor": 0, "G major": 1, "F major": -1, "E minor": 1,
-	"D minor": -1, "D major": 2, "Bb major": -2, "B minor": 2, "G minor": -2}
 const INTERVAL_NAMES := [
 	["Малая терция", "Большая терция", "Чистая кварта", "Чистая квинта", "Малая терция", "Чистая квинта"],
 	["Малая секунда", "Малая секунда", "Малая терция", "Чистая кварта", "Чистая квинта",
@@ -24,7 +23,7 @@ func run(suite: SceneTree) -> void:
 	var generator := Exercises.new()
 	for clef: Notes.Clef in Notes.Clef.values():
 		for level: Exercises.Difficulty in Exercises.Difficulty.values():
-			for kind: Exercises.Kind in [Exercises.Kind.ARPEGGIO, Exercises.Kind.PHRASE, Exercises.Kind.INTERVAL]:
+			for kind: Exercises.Kind in [Exercises.Kind.ARPEGGIO, Exercises.Kind.INTERVAL]:
 				var lengths := [4] if kind == Exercises.Kind.INTERVAL else Exercises.LENGTHS
 				for length: int in lengths:
 					var catalog: Dictionary[String, bool] = {}
@@ -41,12 +40,6 @@ func run(suite: SceneTree) -> void:
 						suite.expect(Exercises.is_valid(exercise), "structural validation " + sample)
 						_check_measures(suite, exercise, length, sample)
 						match kind:
-							Exercises.Kind.PHRASE:
-								var key := _check_phrase(suite, exercise, sample)
-								if previous != null:
-									suite.expect(exercise.key_name != previous.key_name or exercise.natural_minor != previous.natural_minor
-										or exercise.template_id != previous.template_id, "phrases rotate")
-								catalog[key] = true
 							Exercises.Kind.ARPEGGIO:
 								_check_arpeggio(suite, exercise, sample)
 								catalog[exercise.chord_symbol] = true
@@ -58,9 +51,9 @@ func run(suite: SceneTree) -> void:
 						shapes[exercise.template_id] = true
 						previous = exercise
 						total += 1
-					var counts := [[6, 8, 24], [2, 4, 4], [4, 9, 5]]
-					suite.expect(catalog.size() == counts[kind][level] and shapes.size() >= 3,
-						"every intended key, chord or interval quality appears at this length and clef")
+					var counts := [6, 8, 24] if kind == Exercises.Kind.ARPEGGIO else [4, 9, 5]
+					suite.expect(catalog.size() == counts[level] and shapes.size() >= 3,
+						"every intended chord or interval quality appears at this length and clef")
 	print("Legacy Melodies theory: %d seeded exercises across all difficulties, clefs and applicable lengths." % total)
 	_check_first_phrases(suite)
 
@@ -163,28 +156,6 @@ func _check_measures(suite: SceneTree, exercise: Exercises.Exercise, length: int
 		and exercise.notes.size() == (2 if interval else length), "selected length gives total notes and bars " + sample)
 
 
-func _check_phrase(suite: SceneTree, exercise: Exercises.Exercise, sample: String) -> String:
-	var key := "%s %s" % [exercise.key_name, "minor" if exercise.natural_minor else "major"]
-	suite.expect(SIGNATURES.get(key, 99) == exercise.key_signature, "key signature fits tonic and mode " + sample)
-	var tonic: int = Chords._root_pitch(exercise.key_name)
-	var scale := [0, 2, 3, 5, 7, 8, 10] if exercise.natural_minor else [0, 2, 4, 5, 7, 9, 11]
-	var pitches: Array[int] = []
-	var widest := 0
-	for note in exercise.notes:
-		suite.expect(posmod(note.midi - tonic, 12) in scale, "melody stays in its diatonic scale " + sample)
-		if not pitches.is_empty():
-			widest = maxi(widest, absi(note.midi - pitches.back()))
-		pitches.append(note.midi)
-	var ambitus := int(pitches.max()) - int(pitches.min())
-	var ending := posmod(pitches.back() - tonic, 12)
-	var level := exercise.difficulty
-	suite.expect(widest <= [4, 7, 12][level] and ambitus <= [7, 12, 19][level],
-		"length does not raise interval or range limits " + sample)
-	suite.expect(level != Exercises.Difficulty.ADVANCED or widest >= 7, "short advanced phrases still contain larger leaps " + sample)
-	suite.expect(ending == 0 or (exercise.selected_length == 4 and ending == scale[2]), "phrase has a tonal end " + sample)
-	return key
-
-
 func _check_arpeggio(suite: SceneTree, exercise: Exercises.Exercise, sample: String) -> void:
 	var chord := Chords.Triad.new(exercise.chord_symbol, Chords._root_pitch(exercise.chord_symbol))
 	var root_letter := Notes.LETTERS.find(chord.symbol[0])
@@ -240,8 +211,8 @@ func _check_written_music(suite: SceneTree) -> void:
 	suite.expect(Exercises.name_interval(c, Exercises.SpelledNote.new(66, 3)) == "Увеличенная кварта"
 		and Exercises.name_interval(c, Exercises.SpelledNote.new(66, 4)) == "Уменьшённая квинта",
 		"equal-sized tritones have different interval names")
-	var underfull := Exercises.new().next(Exercises.Kind.PHRASE, Exercises.Difficulty.BEGINNER)
-	underfull.measures[0].events[3].duration = Exercises.QUARTER
+	var underfull := MelodicReading.new(MelodicReading.Configuration.new()).next()
+	underfull.measures[0].events[3].duration = Exercises.EIGHTH
 	suite.expect(not Exercises.is_valid(underfull), "measure validation rejects an otherwise valid underfull phrase")
 
 

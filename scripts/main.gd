@@ -142,6 +142,9 @@ func _show_game() -> void:
 		return
 	if preferences.mode in [Settings.Mode.STAFF, Settings.Mode.NAMES] and not _game.start(preferences):
 		return
+	if (preferences.mode == Settings.Mode.MELODIES and preferences.melody_kind == MelodyExercises.Kind.PHRASE
+			and not _melody_game.start_melodic_reading(preferences.melodic_reading)):
+		return
 	_menu.hide()
 	if preferences.mode == Settings.Mode.HARMONY_LAB:
 		_harmony_lab.enter()
@@ -167,7 +170,7 @@ func _show_game() -> void:
 		if preferences.melody_kind == MelodyExercises.Kind.KEY_SIGNATURES:
 			_melody_game.start_key_signatures(preferences.melody_clef, preferences.melody_key_training,
 				preferences.melody_order_limit, preferences.melody_major_signature, preferences.melody_key_reading)
-		else:
+		elif preferences.melody_kind != MelodyExercises.Kind.PHRASE:
 			_melody_game.start(preferences.melody_kind, preferences.melody_difficulty,
 				preferences.melody_length, preferences.melody_clef)
 		_melody_game.show()

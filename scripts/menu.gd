@@ -10,6 +10,7 @@ const Settings := preload("res://scripts/settings.gd")
 const PianoAudio := preload("res://scripts/piano_audio.gd")
 const Credits := preload("res://scripts/credits.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
+const MelodicReading := preload("res://scripts/melodic_reading.gd")
 const KeyTraining := preload("res://scripts/key_signature_training.gd")
 const KeyReading := preload("res://scripts/key_signature_reading.gd")
 const Theory := preload("res://scripts/key_theory.gd")
@@ -28,7 +29,7 @@ const MODE_ICONS := ["staff", "names", "chords", "piano", "note", "circle", "lay
 const PRACTICE := [Settings.Mode.STAFF, Settings.Mode.NAMES, Settings.Mode.CHORDS, Settings.Mode.MELODIES]
 const MELODY_CHOICES := [
 	[Exercises.Kind.FIRST_PHRASES, "Первые фразы", "Четыре связанные ноты: движение вверх, вниз и возвращение", "note"],
-	[Exercises.Kind.PHRASE, "Чтение мелодий", "Чтение музыкальных последовательностей", "staff"],
+	[Exercises.Kind.PHRASE, "Чтение мелодий", "Движение мелодии, мотивы и скачки", "staff"],
 	[Exercises.Kind.ARPEGGIO, "Арпеджио", "Последовательное исполнение звуков аккорда", "arpeggio"],
 	[Exercises.Kind.INTERVAL, "Гармонические интервалы", "Две одновременно звучащие ноты", "interval"],
 	[Exercises.Kind.KEY_SIGNATURES, "Знаки при ключе", "Порядок знаков, гаммы и чтение в тональности", "circle"],
@@ -74,6 +75,19 @@ var _length_buttons: Array[Button]
 var _clef_buttons: Array[Button]
 var _difficulty_section: VBoxContainer
 var _length_section: VBoxContainer
+var _melodic_section: VBoxContainer
+var _melodic_profile_buttons: Array[Button]
+var _melodic_summary: Label
+var _melodic_status: Label
+var _melodic_expand: Button
+var _melodic_details: VBoxContainer
+var _melodic_leap_buttons: Array[Button]
+var _melodic_ledger_buttons: Array[Button]
+var _melodic_mode_buttons: Array[Button]
+var _melodic_sign_buttons: Array[Button]
+var _melodic_key_groups: Dictionary[int, VBoxContainer]
+var _melodic_key_buttons: Dictionary[int, Button]
+var _melodic_sign_group := 0
 var _key_training_section: VBoxContainer
 var _key_training_buttons: Array[Button]
 var _order_settings: VBoxContainer
@@ -125,6 +139,10 @@ func _ready() -> void:
 	_staff_status.max_lines_visible = 2
 	_staff_status_slot.add_child(_staff_status)
 	_staff_status.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_melodic_status = _label("Нет фраз для выбранной тональности, ключа и ограничений.", 22, Style.INK)
+	_melodic_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_melodic_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	footer.add_child(_melodic_status)
 	_start = Button.new()
 	_start.name = "Start"
 	_start.text = "Начать"
@@ -372,6 +390,7 @@ func _build_melody_settings() -> void:
 		button.pressed.connect(_select_length.bind(count))
 		_length_buttons.append(button)
 
+	_build_melodic_reading_settings(page)
 	_build_key_training_settings(page)
 	var clefs := _choice_row(_section(page, "Нотный ключ"))
 	var clef_group := ButtonGroup.new()
@@ -379,6 +398,66 @@ func _build_melody_settings() -> void:
 		var button := _chip(clefs, "Скрипичный" if clef == Notes.Clef.TREBLE else "Басовый", clef_group)
 		button.pressed.connect(_select_clef.bind(clef))
 		_clef_buttons.append(button)
+
+
+func _build_melodic_reading_settings(page: VBoxContainer) -> void:
+	_melodic_section = _section(page, "Профиль чтения")
+	var profile_group := ButtonGroup.new()
+	for pair in [range(2), range(2, 4)]:
+		var row := _choice_row(_melodic_section)
+		for profile: MelodicReading.Profile in pair:
+			var button := _chip(row, MelodicReading.PROFILE_NAMES[profile], profile_group, 26)
+			button.pressed.connect(_select_melodic_profile.bind(profile))
+			_melodic_profile_buttons.append(button)
+
+	_melodic_summary = _label("", 25, Style.INK)
+	_melodic_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_melodic_section.add_child(_melodic_summary)
+	_melodic_expand = _chip(_melodic_section, "Настроить чтение  ▾", null, 26)
+	_melodic_expand.toggled.connect(_toggle_melodic_details)
+	_melodic_details = _column(_melodic_section, 16)
+	_melodic_details.hide()
+	var leaps := _choice_row(_section(_melodic_details, "Максимальный скачок", 24))
+	var leap_group := ButtonGroup.new()
+	for leap: MelodicReading.Leap in MelodicReading.Leap.values():
+		var button := _chip(leaps, MelodicReading.LEAP_NAMES[leap], leap_group, 24)
+		button.pressed.connect(_select_melodic_leap.bind(leap))
+		_melodic_leap_buttons.append(button)
+	var ledgers := _choice_row(_section(_melodic_details, "Дополнительные линейки", 24))
+	var ledger_group := ButtonGroup.new()
+	for count in range(4):
+		var button := _chip(ledgers, "Без\nдополнительных" if count == 0 else "До %d" % count, ledger_group, 24)
+		if count == 0:
+			button.size_flags_stretch_ratio = 1.85
+			button.accessibility_name = "Без дополнительных линеек"
+		button.pressed.connect(_select_melodic_ledger.bind(count))
+		_melodic_ledger_buttons.append(button)
+
+	var key_section := _section(_melodic_details, "Тональность", 24)
+	var modes := _choice_row(key_section)
+	var mode_group := ButtonGroup.new()
+	for caption in ["Мажор", "Натуральный минор"]:
+		var button := _chip(modes, caption, mode_group, 26)
+		button.pressed.connect(_select_melodic_mode.bind(not _melodic_mode_buttons.is_empty()))
+		_melodic_mode_buttons.append(button)
+	var signs := _choice_row(key_section)
+	var sign_group := ButtonGroup.new()
+	for direction: int in [0, 1, -1]:
+		var caption := ["Без знаков", "Диезы", "Бемоли"][_melodic_sign_buttons.size()] as String
+		var button := _chip(signs, caption, sign_group, 26)
+		button.pressed.connect(_select_melodic_sign_group.bind(direction))
+		_melodic_sign_buttons.append(button)
+	var key_group := ButtonGroup.new()
+	for direction: int in [1, -1]:
+		var keys := _column(key_section, 10)
+		_melodic_key_groups[direction] = keys
+		for counts in [range(1, 5), range(5, 8)]:
+			var row := _choice_row(keys)
+			for count: int in counts:
+				var signature := count * direction
+				var button := _chip(row, "", key_group)
+				button.pressed.connect(_select_melodic_key.bind(signature))
+				_melodic_key_buttons[signature] = button
 
 
 func _build_key_training_settings(page: VBoxContainer) -> void:
@@ -621,6 +700,7 @@ func _set_settings_visible(active: bool) -> void:
 	else:
 		_scroll.remove_theme_stylebox_override("panel")
 	_start.visible = active
+	_melodic_status.visible = active and preferences.mode == Settings.Mode.MELODIES and _start.disabled
 	_title.visible = not active or staff_settings
 	_brand_mark.visible = not active
 	_headline.visible = active and not staff_settings
@@ -672,10 +752,60 @@ func _select_naming(letters: bool) -> void:
 
 
 func _select_exercise(kind: Exercises.Kind) -> void:
+	if kind == Exercises.Kind.PHRASE and preferences.melody_kind != kind:
+		_melodic_sign_group = signi(preferences.melodic_reading.signature)
 	preferences.melody_kind = kind
 	_changed()
 	if kind == Exercises.Kind.KEY_SIGNATURES:
 		_scroll.ensure_control_visible.call_deferred(_key_training_buttons[preferences.melody_key_training])
+	elif kind == Exercises.Kind.PHRASE:
+		_scroll.ensure_control_visible.call_deferred(_melodic_summary)
+
+
+func _select_melodic_profile(profile: MelodicReading.Profile) -> void:
+	if profile != preferences.melodic_reading.profile:
+		preferences.melodic_reading.select_profile(profile)
+		_changed()
+
+
+func _toggle_melodic_details(expanded: bool) -> void:
+	_melodic_details.visible = expanded
+	_melodic_expand.text = "Настроить чтение  ▴" if expanded else "Настроить чтение  ▾"
+	if expanded:
+		_melodic_sign_group = signi(preferences.melodic_reading.signature)
+		_refresh_melodic_reading()
+		_scroll.ensure_control_visible.call_deferred(_melodic_leap_buttons[0])
+	else:
+		_scroll.ensure_control_visible.call_deferred(_melodic_expand)
+
+
+func _select_melodic_leap(leap: MelodicReading.Leap) -> void:
+	preferences.melodic_reading.leap = leap
+	_changed()
+
+
+func _select_melodic_ledger(count: int) -> void:
+	preferences.melodic_reading.ledger = count
+	_changed()
+
+
+func _select_melodic_mode(minor: bool) -> void:
+	preferences.melodic_reading.minor = minor
+	_changed()
+
+
+func _select_melodic_sign_group(direction: int) -> void:
+	_melodic_sign_group = direction
+	if direction == 0:
+		_select_melodic_key(0)
+	else:
+		_refresh_melodic_reading()
+		_scroll.ensure_control_visible.call_deferred(_melodic_key_buttons[4 * direction])
+
+
+func _select_melodic_key(signature: int) -> void:
+	preferences.melodic_reading.signature = signature
+	_changed()
 
 
 func _select_key_training(mode: KeyTraining.Mode) -> void:
@@ -719,7 +849,10 @@ func _select_length(count: int) -> void:
 
 
 func _select_clef(clef: Notes.Clef) -> void:
-	preferences.melody_clef = clef
+	if preferences.melody_kind == Exercises.Kind.PHRASE:
+		preferences.melodic_reading.clef = clef
+	else:
+		preferences.melody_clef = clef
 	_changed()
 
 
@@ -765,11 +898,41 @@ func _refresh() -> void:
 	for index in range(_exercise_buttons.size()):
 		_set_card_selected(_exercise_buttons[index], index == preferences.melody_kind)
 	_select_one(_difficulty_buttons, preferences.melody_difficulty)
-	_difficulty_section.visible = preferences.melody_kind in [Exercises.Kind.ARPEGGIO, Exercises.Kind.PHRASE, Exercises.Kind.INTERVAL]
-	_length_section.visible = preferences.melody_kind in [Exercises.Kind.ARPEGGIO, Exercises.Kind.PHRASE]
+	_difficulty_section.visible = preferences.melody_kind in [Exercises.Kind.ARPEGGIO, Exercises.Kind.INTERVAL]
+	_length_section.visible = preferences.melody_kind == Exercises.Kind.ARPEGGIO
 	_select_one(_length_buttons, Exercises.LENGTHS.find(preferences.melody_length))
-	_select_one(_clef_buttons, preferences.melody_clef)
+	_melodic_section.visible = preferences.melody_kind == Exercises.Kind.PHRASE
+	_select_one(_clef_buttons, preferences.melodic_reading.clef if _melodic_section.visible else preferences.melody_clef)
+	_melodic_status.hide()
+	if _melodic_section.visible and preferences.mode == Settings.Mode.MELODIES:
+		_refresh_melodic_reading()
 	_refresh_key_training()
+
+
+func _refresh_melodic_reading() -> void:
+	var config := preferences.melodic_reading
+	_select_one(_melodic_profile_buttons, config.profile)
+	_select_one(_melodic_leap_buttons, config.leap)
+	_select_one(_melodic_ledger_buttons, config.ledger)
+	_select_one(_melodic_mode_buttons, int(config.minor))
+	_select_one(_melodic_sign_buttons, [0, 1, -1].find(_melodic_sign_group))
+	for direction in _melodic_key_groups:
+		_melodic_key_groups[direction].visible = direction == _melodic_sign_group
+	for signature in _melodic_key_buttons:
+		var key := Theory.major_by_signature(signature)
+		if config.minor:
+			key = key.relative_minor()
+		var button := _melodic_key_buttons[signature]
+		button.text = key.note_name(0)
+		button.accessibility_name = key.russian_name()
+		button.set_pressed_no_signal(signature == config.signature)
+	var span: String = MelodicReading.SPAN_NAMES[config.profile]
+	var ledger := ["без доп. линеек", "до 1 доп. линейки", "до 2 доп. линеек", "до 3 доп. линеек"][config.ledger] as String
+	var clef := "скрипичный ключ" if config.clef == Notes.Clef.TREBLE else "басовый ключ"
+	_melodic_summary.text = "%s · %s\nСкачок — %s · диапазон — %s · %s" % [
+		config.key().dual_name(), clef, MelodicReading.LEAP_NAMES[config.leap].to_lower(), span, ledger]
+	_start.disabled = not MelodicReading.new(config).can_start()
+	_melodic_status.visible = _scroll.visible and _start.disabled
 
 
 func _refresh_key_training() -> void:

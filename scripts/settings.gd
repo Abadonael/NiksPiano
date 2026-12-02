@@ -3,6 +3,7 @@ extends RefCounted
 const Notes := preload("res://scripts/notes.gd")
 const Chords := preload("res://scripts/chords.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
+const MelodicReading := preload("res://scripts/melodic_reading.gd")
 const KeyTraining := preload("res://scripts/key_signature_training.gd")
 const KeyReading := preload("res://scripts/key_signature_reading.gd")
 const Theory := preload("res://scripts/key_theory.gd")
@@ -10,6 +11,8 @@ const Theory := preload("res://scripts/key_theory.gd")
 enum Mode { STAFF, NAMES, CHORDS, FREE_PIANO, MELODIES, CIRCLE, HARMONY_LAB }
 
 const STAFF_VERSION := 2
+const MELODIC_READING_VERSION := 1
+const MELODIC_READING_SECTION := "melodic_reading"
 const DEFAULT_STAFF_OCTAVES := 1 << 4
 const DEFAULT_STAFF_CLEFS := 1 << Notes.Clef.TREBLE
 const LEGACY_OCTAVES := [4, 5, 2, 3]
@@ -33,6 +36,7 @@ var melody_key_training := KeyTraining.Mode.ORDER
 var melody_order_limit := 3
 var melody_major_signature := 0
 var melody_key_reading := KeyReading.Approach.REINFORCEMENT
+var melodic_reading := MelodicReading.Configuration.new()
 var circle_sector := 0
 var circle_flats := false
 var circle_minor := false
@@ -91,6 +95,7 @@ func load_settings() -> void:
 	var key_reading: Variant = config.get_value("melodies", "key_reading", KeyReading.Approach.REINFORCEMENT)
 	melody_key_reading = (key_reading as KeyReading.Approach if key_reading is int and key_reading in KeyReading.Approach.values()
 		else KeyReading.Approach.REINFORCEMENT)
+	_load_melodic_reading(config)
 	var sector: Variant = config.get_value("circle", "sector", 0)
 	var flats: Variant = config.get_value("circle", "prefer_flats", false)
 	var minor: Variant = config.get_value("circle", "minor", false)
@@ -99,6 +104,35 @@ func load_settings() -> void:
 	circle_minor = minor if minor is bool else false
 	var by_measure: Variant = config.get_value("harmony", "by_measure", true)
 	harmony_by_measure = by_measure if by_measure is bool else true
+
+
+func _load_melodic_reading(config: ConfigFile) -> void:
+	var section := MELODIC_READING_SECTION
+	melodic_reading = MelodicReading.Configuration.new()
+	var version: Variant = config.get_value(section, "version", 0)
+	if version == 0:
+		melodic_reading.clef = melody_clef
+		return
+	if version != MELODIC_READING_VERSION:
+		return
+	var profile: Variant = config.get_value(section, "profile", MelodicReading.Profile.STEPS)
+	if profile is int and profile in MelodicReading.Profile.values():
+		melodic_reading.select_profile(profile as MelodicReading.Profile)
+	var leap: Variant = config.get_value(section, "leap", melodic_reading.leap)
+	if leap is int and leap in MelodicReading.Leap.values():
+		melodic_reading.leap = leap as MelodicReading.Leap
+	var ledger: Variant = config.get_value(section, "ledger", melodic_reading.ledger)
+	if ledger is int and ledger in range(4):
+		melodic_reading.ledger = ledger
+	var signature: Variant = config.get_value(section, "signature", 0)
+	if signature is int and signature in range(-7, 8):
+		melodic_reading.signature = signature
+	var minor: Variant = config.get_value(section, "minor", false)
+	if minor is bool:
+		melodic_reading.minor = minor
+	var clef: Variant = config.get_value(section, "clef", Notes.Clef.TREBLE)
+	if clef is int and clef in Notes.Clef.values():
+		melodic_reading.clef = clef as Notes.Clef
 
 
 static func _free_number(config: ConfigFile, key: String, fallback: float, low: float, high: float) -> float:
@@ -247,6 +281,15 @@ func save() -> void:
 	config.set_value("melodies", "order_limit", melody_order_limit)
 	config.set_value("melodies", "major_signature", melody_major_signature)
 	config.set_value("melodies", "key_reading", melody_key_reading)
+	var reading_section := MELODIC_READING_SECTION
+	if config.get_value(reading_section, "version", 0) in [0, MELODIC_READING_VERSION]:
+		config.set_value(reading_section, "version", MELODIC_READING_VERSION)
+		config.set_value(reading_section, "profile", melodic_reading.profile)
+		config.set_value(reading_section, "leap", melodic_reading.leap)
+		config.set_value(reading_section, "ledger", melodic_reading.ledger)
+		config.set_value(reading_section, "signature", melodic_reading.signature)
+		config.set_value(reading_section, "minor", melodic_reading.minor)
+		config.set_value(reading_section, "clef", melodic_reading.clef)
 	config.set_value("circle", "sector", circle_sector)
 	config.set_value("circle", "prefer_flats", circle_flats)
 	config.set_value("circle", "minor", circle_minor)

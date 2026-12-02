@@ -3,6 +3,7 @@ extends RefCounted
 const Exercises := preload("res://scripts/melody_exercises.gd")
 const MelodyGame := preload("res://scripts/melody_game.gd")
 const MelodyPiano := preload("res://scripts/melody_piano.gd")
+const Reading := preload("res://scripts/melodic_reading.gd")
 const Settings := preload("res://scripts/settings.gd")
 const Notes := preload("res://scripts/notes.gd")
 const Chords := preload("res://scripts/chords.gd")
@@ -44,10 +45,10 @@ func run(suite: SceneTree, settings_path: String, screenshots: bool) -> void:
 	await suite.process_frame
 	_expect(_game.visible and not menu.visible and _root.size.x > _root.size.y and _game.size.x > _game.size.y,
 		"Melodies starts in landscape")
-	var short := _game._progress.exercise
-	_expect(short.kind == Exercises.Kind.PHRASE and short.difficulty == Exercises.Difficulty.ADVANCED
-		and short.clef == Notes.Clef.BASS and short.notes.size() == 4 and _game._symbol.text.is_empty(),
-		"Start honors advanced + four notes + bass clef")
+	var phrase := _game._progress.exercise
+	_expect(phrase.study == Exercises.Study.MELODIC_READING and phrase.clef == Notes.Clef.BASS
+		and phrase.notes.size() in [8, 12, 16] and _game._symbol.text.is_empty(),
+		"reading starts a complete melody in the selected bass clef")
 	await _check_progress()
 	await _check_held_interval()
 	_check_pagination()
@@ -58,19 +59,16 @@ func run(suite: SceneTree, settings_path: String, screenshots: bool) -> void:
 	_expect(menu.visible and not _game.visible and _root.size == portrait and suite.app.size.y > suite.app.size.x
 		and _game._success.is_stopped() and _game._progress.exercise == null and _game._staff.visible_measures() == Vector2i.ZERO,
 		"Melodies restores portrait and clears the pending exercise")
-	await _suite.scroll_menu_to(menu._difficulty_buttons[0])
-	_suite.tap(menu._difficulty_buttons[0].get_global_rect().get_center())
-	await _suite.scroll_menu_to(menu._length_buttons[3])
-	_suite.tap(menu._length_buttons[3].get_global_rect().get_center())
+	await _suite.scroll_menu_to(menu._melodic_profile_buttons[Reading.Profile.STEPS])
+	_suite.tap(menu._melodic_profile_buttons[Reading.Profile.STEPS].get_global_rect().get_center())
 	await _suite.scroll_menu_to(menu._clef_buttons[0])
 	_suite.tap(menu._clef_buttons[0].get_global_rect().get_center())
 	_suite.tap(menu._start.get_global_rect().get_center())
 	await suite.process_frame
-	var long := _game._progress.exercise
-	_expect(long.kind == Exercises.Kind.PHRASE and long.difficulty == Exercises.Difficulty.BEGINNER
-		and long.clef == Notes.Clef.TREBLE and long.notes.size() == 16
-		and long.notes.all(func(note: Exercises.SpelledNote) -> bool: return note.midi % 12 in WHITE_PITCHES),
-		"Start honors beginner + sixteen notes + treble clef with white keys")
+	var next := _game._progress.exercise
+	_expect(next.study == Exercises.Study.MELODIC_READING and next.clef == Notes.Clef.TREBLE and next.notes.size() in [8, 12, 16]
+		and next.notes.all(func(note: Exercises.SpelledNote) -> bool: return note.midi % 12 in WHITE_PITCHES),
+		"reading restarts in treble with the fixed C-major key")
 	_suite.click(_game._menu.get_global_rect().get_center())
 	await suite.process_frame
 
@@ -105,8 +103,14 @@ func _check_menu(menu: Control, settings_path: String) -> void:
 	await _suite.scroll_menu_to(exercises[1])
 	_suite.tap(exercises[1].get_global_rect().get_center())
 	_expect(lengths[4].visible and lengths[4].button_pressed, "stored length returns when switching exercise type")
-	await _suite.scroll_menu_to(lengths[0])
-	_suite.tap(lengths[0].get_global_rect().get_center())
+	await _suite.scroll_menu_to(exercises[Exercises.Kind.PHRASE])
+	_suite.tap(exercises[Exercises.Kind.PHRASE].get_global_rect().get_center())
+	await _suite.scroll_menu_to(menu._melodic_profile_buttons[Reading.Profile.COMPLEX])
+	_suite.tap(menu._melodic_profile_buttons[Reading.Profile.COMPLEX].get_global_rect().get_center())
+	await _suite.scroll_menu_to(clefs[Notes.Clef.BASS])
+	_suite.tap(clefs[Notes.Clef.BASS].get_global_rect().get_center())
+	_expect(not menu._length_section.visible and not menu._difficulty_section.visible,
+		"reading uses its own profile in place of legacy note count and difficulty")
 	var config := ConfigFile.new()
 	config.load(settings_path)
 	config.erase_section_key("melodies", "length")
@@ -231,7 +235,7 @@ func _check_held_interval() -> void:
 
 
 func _check_pagination() -> void:
-	var exercise := _phrase(Exercises.Difficulty.BEGINNER, 24, Notes.Clef.TREBLE, 0, 0)
+	var exercise := _arpeggio(Exercises.Difficulty.BEGINNER, 24, Notes.Clef.TREBLE, "C")
 	_game._show_exercise(exercise)
 	var page := _game._staff.visible_measures()
 	var first_page := page
@@ -251,13 +255,10 @@ func _check_pagination() -> void:
 
 func _check_landscape() -> void:
 	var samples := {
-		"beginner-12-phrase": _phrase(0, 12, Notes.Clef.TREBLE, 0, 1),
-		"beginner-24-phrase": _phrase(0, 24, Notes.Clef.TREBLE, 0, 0),
-		"intermediate-g-major": _phrase(1, 12, Notes.Clef.TREBLE, 0, 2),
-		"advanced-d-major": _phrase(2, 16, Notes.Clef.TREBLE, 0, 1),
+		"beginner-24-arpeggio": _arpeggio(0, 24, Notes.Clef.TREBLE, "C"),
 		"beginner-arpeggio": _arpeggio(0, 16, Notes.Clef.TREBLE, "C"),
 		"advanced-arpeggio": _arpeggio(2, 16, Notes.Clef.TREBLE, "F#"),
-		"bass-clef-phrase": _phrase(1, 12, Notes.Clef.BASS, 1, 2),
+		"bass-clef-arpeggio": _arpeggio(1, 12, Notes.Clef.BASS, "C"),
 		"treble-harmonic-interval": _interval(1, Notes.Clef.TREBLE, 1),
 		"bass-harmonic-interval": _interval(2, Notes.Clef.BASS, 2),
 	}
@@ -274,13 +275,13 @@ func _check_landscape() -> void:
 			var space := _game._staff.staff_space() * _root.get_final_transform().x.length()
 			_expect(space >= 11.0, "readable staff spacing for %s at %s" % [label, resolution])
 			await _capture(label)
-			if label == "beginner-24-phrase" or label == "advanced-d-major":
+			if label == "beginner-24-arpeggio":
 				# Show the last bar and verify its repeat clef/key context and final double bar.
 				_game._staff.show_progress(exercise.attack_count - 1)
 				var page := _game._staff.visible_measures()
 				_expect(page.x > 0 and page.y == exercise.measures.size(), "long exercise ends on the final page")
 				await _capture(label + "-last-page")
-			if label == "beginner-24-phrase" and resolution == RESOLUTIONS[0]:
+			if label == "beginner-24-arpeggio" and resolution == RESOLUTIONS[0]:
 				_game._staff.show_progress(8)
 				await _capture("quarter-rest-and-eighths")
 				_game._staff.show_progress(16)
@@ -306,13 +307,11 @@ func _export_samples(captures: Dictionary) -> void:
 	file.store_string("Pitch names use C4 for MIDI 60. Durations are shown after each event. Parentheses group pitches played together. Vertical bars divide measures. Natural-minor phrases use the unaltered scale. Patterns are original to Niks Piano.\n\n")
 	for label: String in captures:
 		_write_example(file, label.replace("-", " ").capitalize(), captures[label])
-	_write_example(file, "Beginner 16-note C-major phrase", _phrase(0, 16, Notes.Clef.TREBLE, 0, 0))
-	_write_example(file, "Advanced four-note D-major bass phrase", _phrase(2, 4, Notes.Clef.BASS, 0, 0))
 	seed(50112)
 	var generator := Exercises.new()
 	for clef: Notes.Clef in Notes.Clef.values():
 		for level: Exercises.Difficulty in Exercises.Difficulty.values():
-			for kind: Exercises.Kind in [Exercises.Kind.ARPEGGIO, Exercises.Kind.PHRASE, Exercises.Kind.INTERVAL]:
+			for kind: Exercises.Kind in [Exercises.Kind.ARPEGGIO, Exercises.Kind.INTERVAL]:
 				var length: int = [16, 12, 4][level]
 				var exercise := generator.next(kind, level, length, clef)
 				var title := "%s %s %s" % ["Treble" if clef == Notes.Clef.TREBLE else "Bass", LEVEL_NAMES[level], KIND_NAMES[kind].to_lower()]
@@ -321,13 +320,9 @@ func _export_samples(captures: Dictionary) -> void:
 
 func _write_example(file: FileAccess, title: String, exercise: Exercises.Exercise) -> void:
 	var harmony := exercise.chord_symbol
-	if exercise.kind == Exercises.Kind.PHRASE:
-		harmony = "%s %s" % [exercise.key_name.replace("b", "♭"), "natural minor" if exercise.natural_minor else "major"]
-	elif exercise.kind == Exercises.Kind.INTERVAL:
+	if exercise.kind == Exercises.Kind.INTERVAL:
 		harmony = exercise.interval_name
 	var accidental := "no key signature"
-	if exercise.kind == Exercises.Kind.PHRASE:
-		accidental = "key signature without sharps or flats"
 	if exercise.key_signature != 0:
 		var count := absi(exercise.key_signature)
 		var sign := "sharp" if exercise.key_signature > 0 else "flat"
@@ -352,12 +347,6 @@ func _write_example(file: FileAccess, title: String, exercise: Exercises.Exercis
 			events.append("%s %s" % [text, {1: "⅛", 2: "¼", 4: "½", 8: "whole"}[event.duration]])
 		measures.append(" · ".join(events))
 	file.store_string("**Measures** %s\n\n**MIDI** %s\n\n" % [" | ".join(measures), " ".join(midi)])
-
-
-static func _phrase(level: Exercises.Difficulty, length: int, clef: Notes.Clef, key: int, variation: int) -> Exercises.Exercise:
-	var exercise := Exercises.Exercise.new(Exercises.Kind.PHRASE, level, length, clef)
-	Exercises._make_phrase(exercise, Exercises.KEYS[level][key], variation)
-	return exercise
 
 
 static func _arpeggio(level: Exercises.Difficulty, length: int, clef: Notes.Clef, symbol: String) -> Exercises.Exercise:

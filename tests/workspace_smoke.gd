@@ -3,6 +3,7 @@ extends SceneTree
 const Main := preload("res://main.tscn")
 const Settings := preload("res://scripts/settings.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
+const MelodicReading := preload("res://scripts/melodic_reading.gd")
 const Notes := preload("res://scripts/notes.gd")
 const Chords := preload("res://scripts/chords.gd")
 const Store := preload("res://scripts/harmony_store.gd")
@@ -113,20 +114,27 @@ func _check_melodies() -> void:
 	for kind: Exercises.Kind in [Exercises.Kind.ARPEGGIO, Exercises.Kind.PHRASE, Exercises.Kind.INTERVAL]:
 		await _activate(_menu._exercise_buttons[kind])
 		_check(_menu._exercise_buttons[kind].accessibility_name == titles[kind]
-			and _menu._length_section.is_visible_in_tree() == (kind != Exercises.Kind.INTERVAL), "conditional length for " + titles[kind])
+			and _menu._length_section.is_visible_in_tree() == (kind == Exercises.Kind.ARPEGGIO), "conditional length for " + titles[kind])
 		for button: Button in _menu._exercise_buttons + _menu._difficulty_buttons + _menu._clef_buttons:
 			_check_control_width(button, _menu._scroll.get_global_rect())
 			_check_text(button)
-		for level: Exercises.Difficulty in Exercises.Difficulty.values():
-			await _activate(_menu._difficulty_buttons[level])
-			_check(_app.preferences.melody_difficulty == level, "chooses difficulty")
-		if kind != Exercises.Kind.INTERVAL:
+		if kind == Exercises.Kind.PHRASE:
+			_check(not _menu._difficulty_section.is_visible_in_tree() and _menu._melodic_section.is_visible_in_tree(),
+				"reading profiles replace legacy difficulty and note count")
+			await _activate(_menu._melodic_profile_buttons[MelodicReading.Profile.COMPLEX])
+			_check(_app.preferences.melodic_reading.profile == MelodicReading.Profile.COMPLEX, "chooses a reading profile")
+		else:
+			for level: Exercises.Difficulty in Exercises.Difficulty.values():
+				await _activate(_menu._difficulty_buttons[level])
+				_check(_app.preferences.melody_difficulty == level, "chooses difficulty")
+		if kind == Exercises.Kind.ARPEGGIO:
 			for index in range(Exercises.LENGTHS.size()):
 				await _activate(_menu._length_buttons[index])
 				_check(_app.preferences.melody_length == Exercises.LENGTHS[index], "chooses length independently")
 		for clef: Notes.Clef in Notes.Clef.values():
 			await _activate(_menu._clef_buttons[clef])
-			_check(_app.preferences.melody_clef == clef, "chooses clef")
+			var selected: Notes.Clef = _app.preferences.melodic_reading.clef if kind == Exercises.Kind.PHRASE else _app.preferences.melody_clef
+			_check(selected == clef, "chooses clef")
 		_menu._scroll.scroll_vertical = 0
 		await _settle()
 		await _capture(names[kind])
@@ -137,9 +145,13 @@ func _check_melodies() -> void:
 		var exercise: Exercises.Exercise = game._progress.exercise
 		_check(_only_visible(game) and root.size.x > root.size.y and exercise != null, "melody opens its real landscape game")
 		if exercise != null:
-			_check(exercise.kind == kind and exercise.clef == Notes.Clef.BASS and exercise.difficulty == Exercises.Difficulty.ADVANCED,
-				"exercise receives the selected type, clef and difficulty")
-			_check(kind == Exercises.Kind.INTERVAL or exercise.notes.size() == 24, "exercise receives the selected note count")
+			_check(exercise.kind == kind and exercise.clef == Notes.Clef.BASS, "exercise receives the selected type and clef")
+			if kind == Exercises.Kind.PHRASE:
+				_check(exercise.study == Exercises.Study.MELODIC_READING and exercise.attack_count in [8, 12, 16],
+					"reading starts a complete phrase of an authored length")
+			else:
+				_check(exercise.difficulty == Exercises.Difficulty.ADVANCED, "legacy difficulty still applies")
+				_check(kind == Exercises.Kind.INTERVAL or exercise.notes.size() == 24, "arpeggio receives the selected note count")
 			_check(game._piano.get_global_rect() == piano_rect, "First Phrases and legacy exercises use identical key geometry")
 			if kind == Exercises.Kind.ARPEGGIO:
 				_press_first_melody_note(game, exercise)

@@ -7,6 +7,7 @@ const HeaderButton := preload("res://scripts/header_button.gd")
 const Notes := preload("res://scripts/notes.gd")
 const PianoAudio := preload("res://scripts/piano_audio.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
+const MelodicReading := preload("res://scripts/melodic_reading.gd")
 const KeyTraining := preload("res://scripts/key_signature_training.gd")
 const KeyReading := preload("res://scripts/key_signature_reading.gd")
 const Theory := preload("res://scripts/key_theory.gd")
@@ -25,6 +26,7 @@ var _difficulty: Exercises.Difficulty
 var _length: int
 var _clef: Notes.Clef
 var _key_training: KeyTraining
+var _melodic_reading: MelodicReading
 var _menu: Button
 var _sound: HeaderButton
 var _symbol: Label
@@ -76,6 +78,7 @@ func _ready() -> void:
 
 func start(kind: Exercises.Kind, difficulty: Exercises.Difficulty, length: int, clef: Notes.Clef) -> void:
 	_key_training = null
+	_melodic_reading = null
 	_kind = kind
 	_difficulty = difficulty
 	_length = length
@@ -84,8 +87,20 @@ func start(kind: Exercises.Kind, difficulty: Exercises.Difficulty, length: int, 
 	_next_exercise()
 
 
+func start_melodic_reading(config: MelodicReading.Configuration) -> bool:
+	var reading := MelodicReading.new(config)
+	if not reading.can_start():
+		return false
+	_key_training = null
+	_melodic_reading = reading
+	_success.stop()
+	_next_exercise()
+	return true
+
+
 func start_key_signatures(clef: Notes.Clef, mode: KeyTraining.Mode, order_limit: int, major_signature: int,
 		approach := KeyReading.Approach.REINFORCEMENT) -> void:
+	_melodic_reading = null
 	_key_training = KeyTraining.new(clef, mode, order_limit, major_signature, approach)
 	_success.stop()
 	_next_exercise()
@@ -94,11 +109,17 @@ func start_key_signatures(clef: Notes.Clef, mode: KeyTraining.Mode, order_limit:
 func stop() -> void:
 	_success.stop()
 	_key_training = null
+	_melodic_reading = null
 	_show_exercise(null)
 
 
 func _next_exercise() -> void:
-	_show_exercise(_key_training.next() if _key_training != null else _generator.next(_kind, _difficulty, _length, _clef))
+	if _melodic_reading != null:
+		_show_exercise(_melodic_reading.next())
+	elif _key_training != null:
+		_show_exercise(_key_training.next())
+	else:
+		_show_exercise(_generator.next(_kind, _difficulty, _length, _clef))
 
 
 func _show_exercise(exercise: Exercises.Exercise) -> void:
@@ -107,9 +128,11 @@ func _show_exercise(exercise: Exercises.Exercise) -> void:
 	_symbol.text = exercise.chord_symbol if exercise != null else ""
 	_interval_answer.text = ""
 	_signature_prompt.hide()
-	if exercise != null and exercise.kind == Exercises.Kind.KEY_SIGNATURES:
-		_signature_prompt.text = (KeyTraining.QUESTION if exercise.study == Exercises.Study.SIGN_ORDER
-			else Theory.major_by_signature(exercise.key_signature).dual_name())
+	if exercise != null and (exercise.kind == Exercises.Kind.KEY_SIGNATURES or exercise.study == Exercises.Study.MELODIC_READING):
+		match exercise.study:
+			Exercises.Study.MELODIC_READING: _signature_prompt.text = exercise.key_name
+			Exercises.Study.SIGN_ORDER: _signature_prompt.text = KeyTraining.QUESTION
+			_: _signature_prompt.text = Theory.major_by_signature(exercise.key_signature).dual_name()
 		_signature_prompt.add_theme_color_override("font_color", Finish.WHITE)
 		_signature_prompt.show()
 	_piano.clear_feedback()

@@ -6,7 +6,7 @@ const Notes := preload("res://scripts/notes.gd")
 const Theory := preload("res://scripts/key_theory.gd")
 
 enum Kind { ARPEGGIO, PHRASE, INTERVAL, FIRST_PHRASES, KEY_SIGNATURES }
-enum Study { MELODY, SCALE, TRIAD, SIGN_ORDER, KEY_READING }
+enum Study { MELODY, SCALE, TRIAD, SIGN_ORDER, KEY_READING, MELODIC_READING }
 enum Difficulty { BEGINNER, INTERMEDIATE, ADVANCED }
 
 const LENGTHS := [4, 8, 12, 16, 24]
@@ -34,44 +34,11 @@ const FIRST_PHRASE_PATTERNS: Dictionary[String, Array] = {
 const FIRST_PHRASE_RANGE := 5
 const FIRST_PHRASE_LENGTH := 4
 
-# Each phrase choice identifies a wheel sector and whether to use its relative minor.
-const KEYS := [
-	[[0, false], [0, true]],
-	[[1, false], [11, false], [1, true], [11, true]],
-	[[2, false], [10, false], [2, true], [10, true]],
-]
-
-# Each row has a four-attack miniature, five optional development bars, and a
-# closing bar. Longer forms use the opening, as many development bars as fit,
-# and the common cadence. Degrees are relative to the tonic, including lower
-# neighbors (negative degrees) and octave doublings.
-const PHRASES := [
-	[
-		[[0, 1, 2, 0], [0, 1, 2, 3], [4, 3, 2, 1], [2, 1, 2, 3], [4, 2, 3, 2], [3, 4, 3, 2], [2, 3, 1, 0]],
-		[[2, 3, 1, 0], [2, 3, 4, 2], [3, 2, 1, 0], [1, 2, 1, 2], [3, 2, 4, 3], [4, 3, 2, 3], [2, 1, 1, 0]],
-		[[4, 2, 1, 0], [4, 3, 2, 0], [1, 2, 3, 2], [4, 3, 4, 2], [3, 2, 1, 2], [4, 3, 2, 1], [2, 2, 1, 0]],
-	],
-	[
-		[[0, 4, 2, 0], [0, 2, 3, 4], [5, 4, 2, 3], [4, 6, 7, 6], [5, 3, 4, 3], [2, 4, 3, 2], [4, 2, 1, 0]],
-		[[4, 1, 2, 0], [4, 3, 2, 1], [0, 2, 4, 2], [3, 5, 4, 3], [4, 6, 7, 5], [4, 3, 2, 1], [2, 3, 1, 0]],
-		[[2, 5, 4, 2], [2, 3, 4, 6], [7, 5, 6, 4], [3, 1, 2, 4], [5, 4, 5, 3], [2, 1, 0, 2], [3, 2, 1, 0]],
-	],
-	[
-		[[2, 7, 6, 7], [0, 4, 2, 7], [6, 4, 5, 3], [4, 7, 9, 7], [8, 6, 7, 4], [2, 4, 3, 2], [5, 4, 1, 0]],
-		[[0, 7, 4, 0], [0, 7, 6, 4], [2, 4, 3, 1], [-1, 1, 0, 2], [5, 7, 6, 5], [4, 2, 4, 5], [4, 2, 1, 0]],
-		[[4, -1, 1, 0], [4, -1, 0, 2], [3, 5, 4, 2], [7, 6, 4, 5], [7, 9, 8, 7], [6, 4, 6, 4], [3, 2, 1, 0]],
-	],
-]
-
 const ARPEGGIO_SHAPES := [
 	[[0, 1, 2, 1], [2, 1, 0, 1], [1, 2, 1, 0], [1, 0, 1, 2]],
 	[[0, 1, 2, 3], [3, 2, 1, 2], [1, 2, 3, 1], [2, 3, 1, 0]],
 	[[0, 2, 3, 1], [4, 3, 1, 2], [1, 4, 5, 3], [5, 3, 2, 0]],
 ]
-const UPPER_TONIC_DEVELOPMENT := {
-	0: [[0, 4, 2, 7], [6, 4, 5, 3], [4, 7, 5, 7], [5, 6, 7, 4], [2, 4, 3, 2]],
-	2: [[4, -1, 0, 2], [3, 5, 4, 2], [7, 6, 4, 5], [7, 5, 6, 7], [6, 4, 6, 4]],
-}
 const RHYTHMS := [
 	[2, 2, 2, 2], [1, 1, 2, 4], [2, 1, 1, 2, -2], [4, 2, 1, 1], [1, 1, 1, 1, -4],
 ]
@@ -171,14 +138,10 @@ func next(kind: Kind, difficulty: Difficulty, length := DEFAULT_LENGTH, clef := 
 		_make_first_phrase(phrase, families[_draw_pattern(phrase, families.size())])
 		assert(is_valid(phrase))
 		return phrase
+	assert(kind in [Kind.ARPEGGIO, Kind.INTERVAL])
 	assert(length in LENGTHS)
 	var exercise := Exercise.new(kind, difficulty, length, clef)
 	match kind:
-		Kind.PHRASE:
-			var variants: int = PHRASES[difficulty].size()
-			var pick := _draw_pattern(exercise, KEYS[difficulty].size() * variants)
-			var key := floori(float(pick) / variants)
-			_make_phrase(exercise, KEYS[difficulty][key], pick % variants)
 		Kind.ARPEGGIO:
 			_make_arpeggio(exercise, _chord_bags[difficulty].next())
 		Kind.INTERVAL:
@@ -279,12 +242,7 @@ static func is_valid(exercise: Exercise) -> bool:
 				offsets.append(note.letter - pitches[0].letter)
 			return offsets in FIRST_PHRASE_PATTERNS.get(exercise.template_id, [])
 		Kind.PHRASE:
-			if not _valid_phrase_key(exercise):
-				return false
-			for note in exercise.notes:
-				if note.accidental != signature_alteration(exercise.key_signature, note.letter):
-					return false
-			return posmod(exercise.notes.back().letter - exercise.tonic_letter, 7) in [0, 2]
+			return _valid_melodic_reading(exercise)
 		Kind.ARPEGGIO:
 			if exercise.key_signature != 0 or exercise.chord_symbol not in allowed_chords(exercise.difficulty):
 				return false
@@ -316,6 +274,23 @@ static func is_valid(exercise: Exercise) -> bool:
 					return false
 			return true
 	return false
+
+
+static func _valid_melodic_reading(exercise: Exercise) -> bool:
+	if (exercise.study != Study.MELODIC_READING or exercise.measures.size() not in [2, 3, 4]
+			or exercise.time_signature != TIME_SIGNATURE or absi(exercise.key_signature) > 7):
+		return false
+	var key := Theory.major_by_signature(exercise.key_signature)
+	if exercise.natural_minor:
+		key = key.relative_minor()
+	if exercise.tonic_letter != key.tonic_letter or exercise.key_name != key.dual_name():
+		return false
+	for measure in exercise.measures:
+		for event in measure.events:
+			if (event.duration != QUARTER or event.pitches.size() != 1
+					or event.pitches[0].accidental != signature_alteration(key.signature, event.pitches[0].letter)):
+				return false
+	return posmod(exercise.notes.back().letter - key.tonic_letter, 7) in [0, 2, 4]
 
 
 static func _valid_key_reading(exercise: Exercise) -> bool:
@@ -358,67 +333,6 @@ static func allowed_chords(difficulty: Difficulty) -> Array:
 		Difficulty.BEGINNER: return Chords.GROUPS[0]
 		Difficulty.INTERMEDIATE: return Chords.GROUPS[1]
 	return Chords.GROUPS[0] + Chords.GROUPS[1] + Chords.GROUPS[2] + Chords.GROUPS[3]
-
-
-static func _phrase_key(choice: Array) -> Theory.Tonality:
-	var major := Theory.major(choice[0])
-	return major.relative_minor() if choice[1] else major
-
-
-static func _valid_phrase_key(exercise: Exercise) -> bool:
-	for choice: Array in KEYS[exercise.difficulty]:
-		var key := _phrase_key(choice)
-		if exercise.key_signature == key.signature and exercise.tonic_letter == key.tonic_letter and (
-				exercise.natural_minor == key.minor and exercise.key_name == key.note_name(0).replace("♭", "b")):
-			return true
-	return false
-
-
-static func _make_phrase(exercise: Exercise, choice: Array, variation: int) -> void:
-	var key := _phrase_key(choice)
-	exercise.key_name = key.note_name(0).replace("♭", "b")
-	exercise.tonic_letter = key.tonic_letter
-	exercise.natural_minor = key.minor
-	exercise.key_signature = key.signature
-	exercise.template_id = "phrase-%d-%d" % [exercise.difficulty, variation + 1]
-	var form: Array = PHRASES[exercise.difficulty][variation]
-	var count := exercise.selected_length >> 2
-	var development := form.slice(1, -1)
-	# The B and B-flat tonics use a narrower upper register within the two-octave keyboard.
-	if exercise.difficulty == Difficulty.ADVANCED and exercise.tonic_letter == 6:
-		development = UPPER_TONIC_DEVELOPMENT.get(variation, development)
-	var bars := [form[0]] if count == 1 else development.slice(0, count - 1) + [form.back()]
-	var offsets: Array[int] = []
-	for bar: Array in bars:
-		for degree: int in bar:
-			offsets.append(key.semitones_at(degree))
-	var low := first_midi(exercise.clef)
-	var tonic: int = low + Chords.WHITE_PITCHES[exercise.tonic_letter] + signature_alteration(
-		exercise.key_signature, exercise.tonic_letter)
-	# Select the playable tonic octave that keeps the actual contour closest to staff center.
-	var fitted := -1
-	var best := INF
-	var bottom_offset: int = offsets.min()
-	var top_offset: int = offsets.max()
-	for candidate in [tonic - 12, tonic, tonic + 12, tonic + 24]:
-		if candidate + bottom_offset < low or candidate + top_offset >= low + KEYBOARD_SIZE:
-			continue
-		var score := 0.0
-		for index in range(offsets.size()):
-			var degree: int = bars[index >> 2][index % 4]
-			var letter := posmod(exercise.tonic_letter + degree, 7)
-			var note := SpelledNote.new(candidate + offsets[index], letter)
-			score += absf(note.staff_step(exercise.clef) - 4.0)
-		if score < best:
-			fitted = candidate
-			best = score
-	assert(fitted >= 0)
-	for index in range(count):
-		var pitches: Array[SpelledNote] = []
-		for beat in range(4):
-			var degree: int = bars[index][beat]
-			pitches.append(SpelledNote.new(fitted + offsets[index * 4 + beat], posmod(exercise.tonic_letter + degree, 7)))
-		_add_bar(exercise, pitches, index, variation)
 
 
 static func _make_arpeggio(exercise: Exercise, chord: Chords.Triad) -> void:

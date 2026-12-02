@@ -145,6 +145,8 @@ func _draw_measure(index: int, left: float, bottom: float, space: float) -> void
 		var x := left + (2.35 + slot * 3.45 + elapsed * 0.25) * space
 		if _exercise.study in [Exercises.Study.SCALE, Exercises.Study.KEY_READING]:
 			x = left + (1.9 + slot * 2.95) * space
+		elif _exercise.study == Exercises.Study.MELODIC_READING:
+			x = left + (slot + 0.5) * BAR_SPACE * space * 0.25
 		if event.pitches.is_empty():
 			var rest := "\uE4E4" if event.duration == Exercises.HALF else "\uE4E5"
 			_draw_symbol(rest, x - 0.5 * space, 4, bottom, space)
