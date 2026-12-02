@@ -10,6 +10,7 @@ const Settings := preload("res://scripts/settings.gd")
 const PianoAudio := preload("res://scripts/piano_audio.gd")
 const Credits := preload("res://scripts/credits.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
+const Intervals := preload("res://scripts/interval_recognition.gd")
 const Arpeggios := preload("res://scripts/arpeggios.gd")
 const MelodicReading := preload("res://scripts/melodic_reading.gd")
 const KeyTraining := preload("res://scripts/key_signature_training.gd")
@@ -31,7 +32,7 @@ const MELODY_CHOICES := [
 	[Exercises.Kind.FIRST_PHRASES, "Первые фразы", "Четыре связанные ноты: движение вверх, вниз и возвращение", "note"],
 	[Exercises.Kind.PHRASE, "Чтение мелодий", "Движение мелодии, мотивы и скачки", "staff"],
 	[Exercises.Kind.ARPEGGIO, "Арпеджио", "Последовательное исполнение звуков аккорда", "arpeggio"],
-	[Exercises.Kind.INTERVAL, "Гармонические интервалы", "Две одновременно звучащие ноты", "interval"],
+	[Exercises.Kind.INTERVAL, "Гармонические интервалы", "Узнай интервал по двум нотам на стане", "interval"],
 	[Exercises.Kind.KEY_SIGNATURES, "Знаки при ключе", "Порядок знаков, гаммы и чтение в тональности", "circle"],
 ]
 const STAFF_OCTAVE_PRESETS := [
@@ -65,9 +66,11 @@ var _header_rule: HSeparator
 var _naming_buttons: Array[Button]
 var _chord_buttons: Array[Button]
 var _exercise_buttons: Array[Button]
-var _difficulty_buttons: Array[Button]
 var _clef_buttons: Array[Button]
-var _difficulty_section: VBoxContainer
+var _interval_section: VBoxContainer
+var _interval_profiles: Array[Button]
+var _interval_detail: Label
+var _interval_focus: OptionButton
 var _arpeggio_section: VBoxContainer
 var _arpeggio_toggle: Button
 var _arpeggio_chord_name: Label
@@ -353,15 +356,7 @@ func _build_melody_settings() -> void:
 		button.pressed.connect(_select_exercise.bind(kind))
 		_exercise_buttons[kind] = button
 
-	_difficulty_section = _section(page, "Сложность")
-	var difficulty := _choice_row(_difficulty_section)
-	var difficulty_group := ButtonGroup.new()
-	var difficulty_titles := ["Начальный", "Средний", "Продвинутый"]
-	for level: Exercises.Difficulty in Exercises.Difficulty.values():
-		var button := _chip(difficulty, difficulty_titles[level], difficulty_group, 26)
-		button.pressed.connect(_select_difficulty.bind(level))
-		_difficulty_buttons.append(button)
-
+	_build_interval_settings(page)
 	_build_arpeggio_settings(page)
 	_build_melodic_reading_settings(page)
 	_build_key_training_settings(page)
@@ -371,6 +366,39 @@ func _build_melody_settings() -> void:
 		var button := _chip(clefs, "Скрипичный" if clef == Notes.Clef.TREBLE else "Басовый", clef_group)
 		button.pressed.connect(_select_clef.bind(clef))
 		_clef_buttons.append(button)
+
+
+func _build_interval_settings(page: VBoxContainer) -> void:
+	_interval_section = _section(page, "Узнай интервал")
+	_interval_section.add_theme_constant_override("separation", 10)
+	var profiles := ButtonGroup.new()
+	for row_index in range(2):
+		var row := _choice_row(_interval_section)
+		for column in range(2):
+			var profile: Intervals.Profile = Intervals.Profile.values()[row_index * 2 + column]
+			var button := _melodic_chip(row, Intervals.PROFILE_NAMES[profile], profiles)
+			button.pressed.connect(_select_interval_profile.bind(profile))
+			_interval_profiles.append(button)
+	_interval_detail = _label("", 23, Style.SECTION)
+	_interval_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_interval_section.add_child(_interval_detail)
+	var focus_section := _section(_interval_section, "Что тренируем")
+	focus_section.add_theme_constant_override("separation", 7)
+	_interval_focus = OptionButton.new()
+	_interval_focus.accessibility_name = "Что тренируем"
+	_interval_focus.custom_minimum_size.y = 100
+	_interval_focus.add_theme_font_size_override("font_size", 28)
+	for state in [&"normal", &"hover", &"pressed", &"focus"]:
+		var style := theme.get_stylebox(state, &"Choice").duplicate() as StyleBox
+		style.set_content_margin(SIDE_LEFT, 16)
+		style.set_content_margin(SIDE_RIGHT, 16)
+		_interval_focus.add_theme_stylebox_override(state, style)
+	var popup := _interval_focus.get_popup()
+	popup.add_theme_font_size_override("font_size", 28)
+	popup.add_theme_constant_override("v_separation", 64)
+	popup.add_theme_stylebox_override("panel", Finish.flat(Style.SURFACE, Style.LINE, 10, 2))
+	_interval_focus.item_selected.connect(_select_interval_focus)
+	focus_section.add_child(_interval_focus)
 
 
 func _build_arpeggio_settings(page: VBoxContainer) -> void:
@@ -755,6 +783,8 @@ func _select_mode(mode: Settings.Mode) -> void:
 	_set_settings_visible(true)
 	if mode == Settings.Mode.MELODIES and preferences.melody_kind == Exercises.Kind.PHRASE:
 		_reveal_melodic_control(_clef_buttons[0])
+	elif mode == Settings.Mode.MELODIES and preferences.melody_kind == Exercises.Kind.INTERVAL:
+		_reveal_interval_settings()
 	else:
 		_scroll.set_deferred("scroll_vertical", 0)
 
@@ -831,6 +861,14 @@ func _select_exercise(kind: Exercises.Kind) -> void:
 		_reveal_melodic_control(_clef_buttons[0])
 	elif kind == Exercises.Kind.ARPEGGIO:
 		_reveal_arpeggio_control(_clef_buttons[0])
+	elif kind == Exercises.Kind.INTERVAL:
+		_reveal_interval_settings()
+
+
+func _reveal_interval_settings() -> void:
+	await get_tree().process_frame
+	if _interval_section.is_visible_in_tree() and preferences.melody_kind == Exercises.Kind.INTERVAL:
+		_scroll.ensure_control_visible(_clef_buttons[0])
 
 
 func _reveal_arpeggio_control(control: Control) -> void:
@@ -967,8 +1005,13 @@ func _select_major_key(signature: int) -> void:
 	_changed()
 
 
-func _select_difficulty(level: Exercises.Difficulty) -> void:
-	preferences.melody_difficulty = level
+func _select_interval_profile(profile: Intervals.Profile) -> void:
+	preferences.intervals.select_profile(profile)
+	_changed()
+
+
+func _select_interval_focus(index: int) -> void:
+	preferences.intervals.focus = _interval_focus.get_item_id(index)
 	_changed()
 
 
@@ -977,6 +1020,8 @@ func _select_clef(clef: Notes.Clef) -> void:
 		preferences.melodic_reading.clef = clef
 	elif preferences.melody_kind == Exercises.Kind.ARPEGGIO:
 		preferences.arpeggios.clef = clef
+	elif preferences.melody_kind == Exercises.Kind.INTERVAL:
+		preferences.intervals.clef = clef
 	else:
 		preferences.melody_clef = clef
 	_changed()
@@ -1021,8 +1066,7 @@ func _refresh() -> void:
 		_set_card_selected(_chord_buttons[index], (preferences.chord_mask & (1 << index)) != 0)
 	for index in range(_exercise_buttons.size()):
 		_set_card_selected(_exercise_buttons[index], index == preferences.melody_kind)
-	_select_one(_difficulty_buttons, preferences.melody_difficulty)
-	_difficulty_section.visible = preferences.melody_kind == Exercises.Kind.INTERVAL
+	_interval_section.visible = preferences.melody_kind == Exercises.Kind.INTERVAL
 	_arpeggio_section.visible = preferences.melody_kind == Exercises.Kind.ARPEGGIO
 	_melodic_section.visible = preferences.melody_kind == Exercises.Kind.PHRASE
 	var clef := preferences.melody_clef
@@ -1031,11 +1075,25 @@ func _refresh() -> void:
 		_refresh_arpeggios()
 	elif _melodic_section.visible:
 		clef = preferences.melodic_reading.clef
+	elif _interval_section.visible:
+		clef = preferences.intervals.clef
+		_refresh_intervals()
 	_select_one(_clef_buttons, clef)
 	_melodic_status.hide()
 	if _melodic_section.visible and preferences.mode == Settings.Mode.MELODIES:
 		_refresh_melodic_reading()
 	_refresh_key_training()
+
+
+func _refresh_intervals() -> void:
+	var config := preferences.intervals
+	_select_one(_interval_profiles, config.profile)
+	_interval_detail.text = Intervals.PROFILE_DETAILS[config.profile]
+	_interval_focus.clear()
+	_interval_focus.add_item("Все интервалы", Intervals.ALL_INTERVALS)
+	for number in config.numbers():
+		_interval_focus.add_item(Intervals.FOCUS_NAMES[number - 2], number)
+	_interval_focus.select(_interval_focus.get_item_index(config.focus))
 
 
 func _refresh_arpeggios() -> void:

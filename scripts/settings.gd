@@ -3,6 +3,7 @@ extends RefCounted
 const Notes := preload("res://scripts/notes.gd")
 const Chords := preload("res://scripts/chords.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
+const Intervals := preload("res://scripts/interval_recognition.gd")
 const Arpeggios := preload("res://scripts/arpeggios.gd")
 const MelodicReading := preload("res://scripts/melodic_reading.gd")
 const KeyTraining := preload("res://scripts/key_signature_training.gd")
@@ -15,6 +16,7 @@ const STAFF_VERSION := 2
 const MELODIC_READING_VERSION := 1
 const MELODIC_READING_SECTION := "melodic_reading"
 const ARPEGGIO_SECTION := "arpeggios"
+const INTERVAL_SECTION := "interval_recognition"
 const DEFAULT_STAFF_OCTAVES := 1 << 4
 const DEFAULT_STAFF_CLEFS := 1 << Notes.Clef.TREBLE
 const LEGACY_OCTAVES := [4, 5, 2, 3]
@@ -40,6 +42,7 @@ var melody_major_signature := 0
 var melody_key_reading := KeyReading.Approach.REINFORCEMENT
 var melodic_reading := MelodicReading.Configuration.new()
 var arpeggios := Arpeggios.Configuration.new()
+var intervals := Intervals.Configuration.new()
 var circle_sector := 0
 var circle_flats := false
 var circle_minor := false
@@ -100,6 +103,7 @@ func load_settings() -> void:
 		else KeyReading.Approach.REINFORCEMENT)
 	_load_melodic_reading(config)
 	_load_arpeggios(config)
+	_load_intervals(config)
 	var sector: Variant = config.get_value("circle", "sector", 0)
 	var flats: Variant = config.get_value("circle", "prefer_flats", false)
 	var minor: Variant = config.get_value("circle", "minor", false)
@@ -108,6 +112,18 @@ func load_settings() -> void:
 	circle_minor = minor if minor is bool else false
 	var by_measure: Variant = config.get_value("harmony", "by_measure", true)
 	harmony_by_measure = by_measure if by_measure is bool else true
+
+
+func _load_intervals(config: ConfigFile) -> void:
+	var profile: Variant = config.get_value(INTERVAL_SECTION, "profile", Intervals.Profile.CLOSE)
+	var focus: Variant = config.get_value(INTERVAL_SECTION, "focus", Intervals.ALL_INTERVALS)
+	# The old clef was shared by several exercises. Migrate it when it belonged to Interval practice.
+	var default_clef := melody_clef if melody_kind == Exercises.Kind.INTERVAL else Notes.Clef.TREBLE
+	var clef: Variant = config.get_value(INTERVAL_SECTION, "clef", default_clef)
+	intervals.profile = (profile as Intervals.Profile if profile is int and profile in Intervals.Profile.values()
+		else Intervals.Profile.CLOSE)
+	intervals.focus = focus if focus is int and focus in intervals.numbers() else Intervals.ALL_INTERVALS
+	intervals.clef = clef as Notes.Clef if clef is int and clef in Notes.Clef.values() else default_clef
 
 
 func _load_arpeggios(config: ConfigFile) -> void:
@@ -300,6 +316,9 @@ func save() -> void:
 	config.set_value("melodies", "order_limit", melody_order_limit)
 	config.set_value("melodies", "major_signature", melody_major_signature)
 	config.set_value("melodies", "key_reading", melody_key_reading)
+	config.set_value(INTERVAL_SECTION, "profile", intervals.profile)
+	config.set_value(INTERVAL_SECTION, "focus", intervals.focus)
+	config.set_value(INTERVAL_SECTION, "clef", intervals.clef)
 	config.set_value(ARPEGGIO_SECTION, "chord", arpeggios.chord_symbol)
 	config.set_value(ARPEGGIO_SECTION, "position", arpeggios.position)
 	config.set_value(ARPEGGIO_SECTION, "movement", arpeggios.movement)

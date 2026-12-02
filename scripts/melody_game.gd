@@ -22,9 +22,6 @@ const SIGNATURE_TITLE_SIZE := 34
 var audio: PianoAudio
 var _generator := Exercises.new()
 var _progress := Progress.new()
-var _kind: Exercises.Kind
-var _difficulty: Exercises.Difficulty
-var _length: int
 var _clef: Notes.Clef
 var _arpeggios: Arpeggios
 var _key_training: KeyTraining
@@ -36,7 +33,6 @@ var _arpeggio_title: Label
 var _arpeggio_notes: Label
 var _arpeggio_detail: Label
 var _arpeggio_movement: Label
-var _interval_answer: Label
 var _signature_prompt: Label
 var _staff: MelodyStaff
 var _piano: MelodyPiano
@@ -69,10 +65,6 @@ func _ready() -> void:
 	_staff = MelodyStaff.new()
 	_staff.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(_staff)
-	_interval_answer = Finish.label("", 28, Finish.SUCCESS_GREEN)
-	_interval_answer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_interval_answer.mouse_filter = MOUSE_FILTER_IGNORE
-	add_child(_interval_answer)
 	_piano = MelodyPiano.new()
 	_piano.key_pressed.connect(_answer_with)
 	add_child(_piano)
@@ -97,13 +89,10 @@ func _arpeggio_label(points: int, color: Color, weight := 0.0) -> Label:
 	return label
 
 
-func start(kind: Exercises.Kind, difficulty: Exercises.Difficulty, length: int, clef: Notes.Clef) -> void:
+func start_first_phrases(clef: Notes.Clef) -> void:
 	_arpeggios = null
 	_key_training = null
 	_melodic_reading = null
-	_kind = kind
-	_difficulty = difficulty
-	_length = length
 	_clef = clef
 	_success.stop()
 	_next_exercise()
@@ -154,7 +143,7 @@ func _next_exercise() -> void:
 	elif _key_training != null:
 		_show_exercise(_key_training.next())
 	else:
-		_show_exercise(_generator.next(_kind, _difficulty, _length, _clef))
+		_show_exercise(_generator.next_first_phrase(_clef))
 
 
 func _show_exercise(exercise: Exercises.Exercise) -> void:
@@ -172,7 +161,6 @@ func _show_exercise(exercise: Exercises.Exercise) -> void:
 			_arpeggio_detail.text += " · " + Arpeggios.note_names(figure.chord, figure.position)
 		else:
 			_arpeggio_detail.text += " · " + _arpeggio_movement.text
-	_interval_answer.text = ""
 	_signature_prompt.hide()
 	if exercise != null and (exercise.kind == Exercises.Kind.KEY_SIGNATURES or exercise.study == Exercises.Study.MELODIC_READING):
 		match exercise.study:
@@ -192,10 +180,7 @@ func _answer_with(key: int) -> void:
 	var first := Exercises.first_midi(exercise.clef)
 	var midi := first + key
 	audio.play_note(midi)
-	var held: Array[int] = []
-	if exercise.kind == Exercises.Kind.INTERVAL:
-		held = _piano.held_pitches(first)
-	var result := _progress.press(midi, held)
+	var result := _progress.press(midi)
 	if result == Progress.Result.IGNORED:
 		return
 	_piano.show_feedback(key, result != Progress.Result.WRONG)
@@ -204,12 +189,6 @@ func _answer_with(key: int) -> void:
 		if exercise.study == Exercises.Study.SIGN_ORDER:
 			_signature_prompt.text = KeyTraining.order_answer(exercise.notes[0])
 			_signature_prompt.add_theme_color_override("font_color", Finish.SUCCESS_GREEN)
-		elif exercise.kind == Exercises.Kind.INTERVAL:
-			_interval_answer.text = exercise.interval_name
-			for note in exercise.notes:
-				var expected := note.midi - first
-				_piano.show_feedback(expected, true)
-				_piano.mark_correct(expected)
 		_success.start()
 
 
@@ -238,9 +217,6 @@ func _layout() -> void:
 	if _arpeggio_heading.visible:
 		_layout_arpeggio(bounds, rail, upper, score_width)
 	_staff.queue_redraw()
-	var answer_height := MelodyStaff.ANSWER_HEIGHT
-	_interval_answer.position = _staff.position + Vector2(0.0, upper - answer_height - MelodyStaff.ANSWER_BOTTOM_MARGIN)
-	_interval_answer.size = Vector2(_staff.size.x, answer_height)
 	_piano.position = bounds.position + Vector2(side, upper)
 	_piano.size = Vector2(bounds.size.x - 2.0 * side, bounds.size.y - upper - bottom)
 	if OS.get_name() == "Android":

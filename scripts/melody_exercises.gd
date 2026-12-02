@@ -34,17 +34,6 @@ const FIRST_PHRASE_RANGE := 5
 const FIRST_PHRASE_LENGTH := 4
 
 
-# Each pair is written as two diatonic offsets from C and their alterations.
-# The tritone entries deliberately use both identities for the same MIDI pair.
-const INTERVALS := [
-	[[2, 0, 4, 0], [3, 0, 5, 0], [4, 0, 7, 0], [4, 0, 8, 0], [5, 0, 7, 0], [5, 0, 9, 0]],
-	[[2, 0, 3, 0], [3, 1, 4, 0], [2, 0, 4, 0], [1, 0, 4, 0], [1, 0, 5, 0],
-		[3, 0, 8, 0], [2, -1, 7, 0], [1, 0, 8, 0], [1, 0, 2, 0], [3, 0, 5, 0], [2, 0, 7, 0]],
-	[[0, 0, 3, 1], [0, 0, 4, -1], [3, 1, 6, -1], [2, 0, 6, -1], [3, 1, 7, 0],
-		[1, 0, 7, 0], [3, 1, 9, 0], [4, 1, 10, 1], [5, -1, 11, 0], [7, 0, 13, 0]],
-]
-
-
 class SpelledNote:
 	var midi: int
 	var letter: int
@@ -89,7 +78,6 @@ class Exercise:
 	var notes: Array[SpelledNote] = []
 	var attack_count := 0
 	var chord_symbol: String
-	var interval_name: String
 	var key_name: String
 	var tonic_letter := -1
 	var natural_minor := false
@@ -100,7 +88,7 @@ class Exercise:
 	func _init(exercise_kind: Kind, level: Difficulty, length: int, notation_clef: Notes.Clef) -> void:
 		kind = exercise_kind
 		difficulty = level
-		selected_length = 2 if kind == Kind.INTERVAL else length
+		selected_length = length
 		clef = notation_clef
 
 	func add_event(measure: Measure, units: int, pitches: Array[SpelledNote]) -> void:
@@ -110,23 +98,16 @@ class Exercise:
 			notes.append_array(pitches)
 
 
-var _pattern_bags: Dictionary[Vector4i, Array] = {}
-var _previous_patterns: Dictionary[Vector4i, int] = {}
+var _pattern_bags: Dictionary[int, Array] = {}
+var _previous_patterns: Dictionary[int, int] = {}
 
 
-func next(kind: Kind, difficulty: Difficulty, length := DEFAULT_LENGTH, clef := Notes.Clef.TREBLE) -> Exercise:
-	if kind == Kind.FIRST_PHRASES:
-		var phrase := Exercise.new(kind, Difficulty.BEGINNER, FIRST_PHRASE_LENGTH, clef)
-		var families := FIRST_PHRASE_PATTERNS.keys()
-		_make_first_phrase(phrase, families[_draw_pattern(phrase, families.size())])
-		assert(is_valid(phrase))
-		return phrase
-	assert(kind == Kind.INTERVAL)
-	assert(length in LENGTHS)
-	var exercise := Exercise.new(kind, difficulty, length, clef)
-	_make_interval(exercise, _draw_pattern(exercise, INTERVALS[difficulty].size()))
-	assert(is_valid(exercise))
-	return exercise
+func next_first_phrase(clef: Notes.Clef) -> Exercise:
+	var phrase := Exercise.new(Kind.FIRST_PHRASES, Difficulty.BEGINNER, FIRST_PHRASE_LENGTH, clef)
+	var families := FIRST_PHRASE_PATTERNS.keys()
+	_make_first_phrase(phrase, families[_draw_pattern(clef, families.size())])
+	assert(is_valid(phrase))
+	return phrase
 
 
 static func _make_first_phrase(exercise: Exercise, family: String) -> void:
@@ -141,16 +122,15 @@ static func _make_first_phrase(exercise: Exercise, family: String) -> void:
 		exercise.add_event(measure, QUARTER, [SpelledNote.new(Notes.midi_for(octave, letter), letter)])
 
 
-func _draw_pattern(exercise: Exercise, count: int) -> int:
-	var group := Vector4i(exercise.kind, exercise.difficulty, exercise.selected_length, exercise.clef)
-	if not _pattern_bags.has(group) or _pattern_bags[group].is_empty():
+func _draw_pattern(clef: Notes.Clef, count: int) -> int:
+	if not _pattern_bags.has(clef) or _pattern_bags[clef].is_empty():
 		var shuffled := range(count)
 		shuffled.shuffle()
-		if shuffled.back() == _previous_patterns.get(group, -1):
+		if shuffled.back() == _previous_patterns.get(clef, -1):
 			shuffled.push_front(shuffled.pop_back())
-		_pattern_bags[group] = shuffled
-	var pick: int = _pattern_bags[group].pop_back()
-	_previous_patterns[group] = pick
+		_pattern_bags[clef] = shuffled
+	var pick: int = _pattern_bags[clef].pop_back()
+	_previous_patterns[clef] = pick
 	return pick
 
 
@@ -192,7 +172,7 @@ static func is_valid(exercise: Exercise) -> bool:
 				if event.attack != -1 or event.duration not in [QUARTER, HALF]:
 					return false
 				continue
-			if event.attack != attacks or event.pitches.size() != (2 if exercise.kind == Kind.INTERVAL else 1):
+			if event.attack != attacks or event.pitches.size() != 1:
 				return false
 			attacks += 1
 			for note in event.pitches:
@@ -229,9 +209,6 @@ static func is_valid(exercise: Exercise) -> bool:
 				if measure.events.any(func(event: Event) -> bool: return event.pitches.is_empty()):
 					return false
 			return true
-		Kind.INTERVAL:
-			return exercise.key_signature == 0 and exercise.attack_count == 1 and not exercise.interval_name.is_empty() and (
-				exercise.interval_name == name_interval(exercise.notes[0], exercise.notes[1]))
 		Kind.KEY_SIGNATURES:
 			if exercise.study == Study.KEY_READING:
 				return _valid_key_reading(exercise)
@@ -302,40 +279,3 @@ static func signature_alteration(signature: int, letter: int) -> int:
 
 static func signature_steps(signature: int, clef: Notes.Clef) -> Array[int]:
 	return Theory.signature_steps(signature, clef)
-
-
-static func _make_interval(exercise: Exercise, index: int) -> void:
-	var pair: Array = INTERVALS[exercise.difficulty][index]
-	var low := first_midi(exercise.clef)
-	var pitches: Array[SpelledNote] = []
-	for offset in [0, 2]:
-		var degree: int = pair[offset]
-		var letter := degree % 7
-		var midi: int = low + Chords.WHITE_PITCHES[letter] + pair[offset + 1] + 12 * floori(degree / 7.0)
-		pitches.append(SpelledNote.new(midi, letter))
-	if exercise.clef == Notes.Clef.BASS and pitches[1].midi + 12 < low + KEYBOARD_SIZE:
-		var center := (pitches[0].staff_step(exercise.clef) + pitches[1].staff_step(exercise.clef)) * 0.5
-		if center < 0.5:
-			for slot in range(pitches.size()):
-				pitches[slot] = SpelledNote.new(pitches[slot].midi + 12, pitches[slot].letter)
-	exercise.interval_name = name_interval(pitches[0], pitches[1])
-	exercise.template_id = "interval-%d-%d" % [exercise.difficulty, index + 1]
-	var measure := Measure.new()
-	exercise.measures.append(measure)
-	exercise.add_event(measure, WHOLE, pitches)
-
-
-static func name_interval(lower: SpelledNote, upper: SpelledNote) -> String:
-	var size := upper.staff_step() - lower.staff_step()
-	var chromatic := upper.midi - lower.midi
-	var names := ["прима", "секунда", "терция", "кварта", "квинта", "секста", "септима", "октава"]
-	var reference := [0, 2, 4, 5, 7, 9, 11, 12]
-	if size < 0 or size >= names.size() or chromatic < 0:
-		return ""
-	var delta: int = chromatic - reference[size]
-	var quality := ""
-	if size in [0, 3, 4, 7]:
-		quality = {0: "Чистая", 1: "Увеличенная", -1: "Уменьшённая"}.get(delta, "")
-	else:
-		quality = {0: "Большая", -1: "Малая", 1: "Увеличенная", -2: "Уменьшённая"}.get(delta, "")
-	return "" if quality.is_empty() else "%s %s" % [quality, names[size]]

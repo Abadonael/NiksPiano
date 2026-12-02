@@ -7,8 +7,7 @@ const BAR_SPACE := 19.4
 const ARPEGGIO_BAR_SPACE := 16.7
 const INTERVAL_SPACE := 8.2
 const SCALE_BAR_SPACE := 12.4
-const ANSWER_HEIGHT := 32.0
-const ANSWER_BOTTOM_MARGIN := 7.0
+const RECOGNITION_SPACE := 13.5
 
 var _exercise: Exercises.Exercise
 var _signs: Array[Array] = []
@@ -17,6 +16,16 @@ var _completed := 0
 var _signature := 0
 var _rise := 0.0
 var _drop := 0.0
+
+
+func show_interval(clef: Notes.Clef, pitches: Array[Exercises.SpelledNote]) -> void:
+	var notation := Exercises.Exercise.new(Exercises.Kind.INTERVAL, Exercises.Difficulty.BEGINNER, 2, clef)
+	var measure := Exercises.Measure.new()
+	notation.measures.append(measure)
+	notation.add_event(measure, Exercises.WHOLE, pitches)
+	show_phrase(notation)
+	_fit_height(-2, 0.6, 1.65)
+	_fit_height(10, 1.95, 0.6)
 
 
 func show_phrase(exercise: Exercises.Exercise) -> void:
@@ -66,13 +75,16 @@ func show_progress(completed: int) -> void:
 func note_ink(index: int) -> Color:
 	if index < _completed:
 		return Finish.SUCCESS_GREEN
+	if _exercise.kind == Exercises.Kind.INTERVAL:
+		return INK
 	return TARGET_INK if index == _completed else INK
 
 
 func _header_width() -> float:
 	if _exercise.study == Exercises.Study.SIGN_ORDER:
 		return 14.0
-	var prelude := 4.25 if _exercise.study == Exercises.Study.TRIAD else 5.25
+	var no_meter := _exercise.study == Exercises.Study.TRIAD or _exercise.kind == Exercises.Kind.INTERVAL
+	var prelude := 4.25 if no_meter else 5.25
 	return prelude + 0.98 * absi(_exercise.key_signature)
 
 
@@ -83,11 +95,7 @@ func _bar_width() -> float:
 		return SCALE_BAR_SPACE
 	if _exercise.study == Exercises.Study.TRIAD:
 		return INTERVAL_SPACE
-	return INTERVAL_SPACE if _exercise.kind == Exercises.Kind.INTERVAL else BAR_SPACE
-
-
-func _notation_height() -> float:
-	return size.y - (ANSWER_HEIGHT + ANSWER_BOTTOM_MARGIN if _exercise.kind == Exercises.Kind.INTERVAL else 0.0)
+	return RECOGNITION_SPACE if _exercise.kind == Exercises.Kind.INTERVAL else BAR_SPACE
 
 
 func staff_space() -> float:
@@ -96,7 +104,7 @@ func staff_space() -> float:
 	var fit_both_bars := (_exercise.kind == Exercises.Kind.ARPEGGIO
 		or _exercise.study in [Exercises.Study.SCALE, Exercises.Study.SIGN_ORDER, Exercises.Study.KEY_READING])
 	var bars := _exercise.measures.size() if fit_both_bars else 1
-	return maxf(0.0, minf(_notation_height() / (_rise + _drop + 2.0 * VERTICAL_PAD),
+	return maxf(0.0, minf(size.y / (_rise + _drop + 2.0 * VERTICAL_PAD),
 		(size.x - 4.0) / (_header_width() + _bar_width() * bars)))
 
 
@@ -117,7 +125,7 @@ func _draw() -> void:
 	var page := visible_measures()
 	var width := (_header_width() + (page.y - page.x) * _bar_width()) * space
 	var left := (size.x - width) * 0.5
-	var bottom := (_notation_height() + (_rise - _drop) * space) * 0.5
+	var bottom := (size.y + (_rise - _drop) * space) * 0.5
 	var right := left + width
 	_draw_staff(left, right, left + 0.25 * space, bottom, space, _exercise.clef == Notes.Clef.TREBLE)
 	_draw_header(left, bottom, space, page.x == 0)
@@ -125,7 +133,8 @@ func _draw() -> void:
 	for index in range(page.x, page.y):
 		_draw_measure(index, bar_x, bottom, space)
 		bar_x += _bar_width() * space
-		_draw_bar_line(bar_x, bottom, space, index == _exercise.measures.size() - 1)
+		if _exercise.kind != Exercises.Kind.INTERVAL:
+			_draw_bar_line(bar_x, bottom, space, index == _exercise.measures.size() - 1)
 
 
 func _draw_header(left: float, bottom: float, space: float, first_page: bool) -> void:
@@ -135,7 +144,7 @@ func _draw_header(left: float, bottom: float, space: float, first_page: bool) ->
 		var revealed := order and _completed > 0 and index == steps.size() - 1
 		_draw_symbol(_accidental(signi(_signature)), left + (2.95 + 0.98 * index) * space,
 			steps[index], bottom, space, Finish.SUCCESS_GREEN if revealed else INK)
-	if first_page and not order and _exercise.study != Exercises.Study.TRIAD:
+	if first_page and not order and _exercise.study != Exercises.Study.TRIAD and _exercise.kind != Exercises.Kind.INTERVAL:
 		var x := left + (3.47 + 0.98 * steps.size()) * space
 		_draw_symbol(char(0xE080 + _exercise.time_signature.x), x, 6, bottom, space)
 		_draw_symbol(char(0xE080 + _exercise.time_signature.y), x, 2, bottom, space)
@@ -155,7 +164,7 @@ func _draw_measure(index: int, left: float, bottom: float, space: float) -> void
 			var rest := "\uE4E4" if event.duration == Exercises.HALF else "\uE4E5"
 			_draw_symbol(rest, x - 0.5 * space, 4, bottom, space)
 		elif event.pitches.size() == 2:
-			_draw_interval(event, _signs[index][slot], left + 3.75 * space, bottom, space)
+			_draw_interval(event, _signs[index][slot], left + 4.65 * space, bottom, space)
 		elif event.pitches.size() == 3:
 			var chord_x := left + 4.1 * space
 			for voice in range(event.pitches.size()):
@@ -178,7 +187,7 @@ func _draw_measure(index: int, left: float, bottom: float, space: float) -> void
 func _draw_interval(event: Exercises.Event, signs: PackedInt32Array, x: float, bottom: float, space: float) -> void:
 	var lower := event.pitches[0].staff_step(_exercise.clef)
 	var upper := event.pitches[1].staff_step(_exercise.clef)
-	var upper_x := x + (1.45 * space if upper == lower + 1 else 0.0)
+	var upper_x := x + (1.80 * space if upper == lower + 1 else 0.0)
 	var ink := note_ink(event.attack)
 	_draw_head(x, lower, event.duration, bottom, space, ink)
 	_draw_head(upper_x, upper, event.duration, bottom, space, ink)

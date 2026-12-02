@@ -5,6 +5,7 @@ const Menu := preload("res://scripts/menu.gd")
 const Game := preload("res://scripts/game.gd")
 const ChordGame := preload("res://scripts/chord_game.gd")
 const MelodyGame := preload("res://scripts/melody_game.gd")
+const IntervalGame := preload("res://scripts/interval_game.gd")
 const MelodyExercises := preload("res://scripts/melody_exercises.gd")
 const CircleExplorer := preload("res://scripts/circle_explorer.gd")
 const CirclePractice := preload("res://scripts/circle_practice.gd")
@@ -22,6 +23,7 @@ var _menu: Menu
 var _game: Game
 var _chord_game: ChordGame
 var _melody_game: MelodyGame
+var _interval_game: IntervalGame
 var _circle: CircleExplorer
 var _circle_practice: CirclePractice
 var _free_piano: FreePiano
@@ -83,6 +85,13 @@ func _ready() -> void:
 	_melody_game.hide()
 	add_child(_melody_game)
 	_melody_game.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_interval_game = IntervalGame.new()
+	_interval_game.name = "IntervalGame"
+	_interval_game.audio = _audio
+	_interval_game.menu_requested.connect(_show_menu)
+	_interval_game.hide()
+	add_child(_interval_game)
+	_interval_game.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_circle = CircleExplorer.new()
 	_circle.name = "CircleExplorer"
 	_circle.preferences = preferences
@@ -167,14 +176,17 @@ func _show_game() -> void:
 		return
 	if preferences.mode == Settings.Mode.MELODIES:
 		_set_landscape(true)
-		if preferences.melody_kind == MelodyExercises.Kind.KEY_SIGNATURES:
+		if preferences.melody_kind == MelodyExercises.Kind.INTERVAL:
+			_interval_game.start(preferences.intervals)
+			_interval_game.show()
+			return
+		elif preferences.melody_kind == MelodyExercises.Kind.KEY_SIGNATURES:
 			_melody_game.start_key_signatures(preferences.melody_clef, preferences.melody_key_training,
 				preferences.melody_order_limit, preferences.melody_major_signature, preferences.melody_key_reading)
 		elif preferences.melody_kind == MelodyExercises.Kind.ARPEGGIO:
 			_melody_game.start_arpeggios(preferences.arpeggios)
 		elif preferences.melody_kind != MelodyExercises.Kind.PHRASE:
-			_melody_game.start(preferences.melody_kind, preferences.melody_difficulty,
-				preferences.melody_length, preferences.melody_clef)
+			_melody_game.start_first_phrases(preferences.melody_clef)
 		_melody_game.show()
 		return
 	_game.show()
@@ -196,6 +208,10 @@ func _show_menu() -> void:
 	elif _melody_game.visible:
 		_melody_game.stop()
 		_melody_game.hide()
+		_set_landscape(false)
+	elif _interval_game.visible:
+		_interval_game.stop()
+		_interval_game.hide()
 		_set_landscape(false)
 	else:
 		_game.stop()

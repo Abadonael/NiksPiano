@@ -4,6 +4,7 @@ const Exercises := preload("res://scripts/melody_exercises.gd")
 const MelodyGame := preload("res://scripts/melody_game.gd")
 const MelodyPiano := preload("res://scripts/melody_piano.gd")
 const Reading := preload("res://scripts/melodic_reading.gd")
+const Intervals := preload("res://scripts/interval_recognition.gd")
 const Settings := preload("res://scripts/settings.gd")
 const Notes := preload("res://scripts/notes.gd")
 const Chords := preload("res://scripts/chords.gd")
@@ -35,11 +36,6 @@ func run(suite: SceneTree, settings_path: String, screenshots: bool) -> void:
 	if screenshots:
 		_expect(DirAccess.make_dir_recursive_absolute(CAPTURES) == OK, "screenshot directory is writable")
 		await _capture("melodies-menu")
-		await _suite.scroll_menu_to(menu._exercise_buttons[Exercises.Kind.INTERVAL])
-		_suite.tap(menu._exercise_buttons[Exercises.Kind.INTERVAL].get_global_rect().get_center())
-		await _capture("interval-menu")
-		await _suite.scroll_menu_to(menu._exercise_buttons[Exercises.Kind.PHRASE])
-		_suite.tap(menu._exercise_buttons[Exercises.Kind.PHRASE].get_global_rect().get_center())
 	suite.click(menu._start.get_global_rect().get_center())
 	await suite.process_frame
 	_expect(_game.visible and not menu.visible and _root.size.x > _root.size.y and _game.size.x > _game.size.y,
@@ -49,7 +45,6 @@ func run(suite: SceneTree, settings_path: String, screenshots: bool) -> void:
 		and phrase.notes.size() in [8, 12, 16] and not _game._arpeggio_heading.visible,
 		"reading starts a complete melody in the selected bass clef")
 	await _check_progress()
-	await _check_held_interval()
 	if screenshots:
 		await _check_landscape()
 	suite.click(_game._menu.get_global_rect().get_center())
@@ -74,21 +69,21 @@ func run(suite: SceneTree, settings_path: String, screenshots: bool) -> void:
 func _check_menu(menu: Control, settings_path: String) -> void:
 	await _suite.scroll_menu_to(menu._exercise_buttons[0])
 	var exercises: Array[Button] = menu._exercise_buttons
-	var levels: Array[Button] = menu._difficulty_buttons
+	var levels: Array[Button] = menu._interval_profiles
 	var clefs: Array[Button] = menu._clef_buttons
-	_expect(exercises[0].button_pressed and menu._arpeggio_section.visible and not menu._difficulty_section.visible
+	_expect(exercises[0].button_pressed and menu._arpeggio_section.visible and not menu._interval_section.visible
 		and clefs[0].button_pressed, "Melodies defaults to the dedicated treble Arpeggio settings")
 	for row: Button in exercises + clefs:
 		_expect(row.visible and menu._scroll.get_global_rect().end.y < menu._start.get_global_rect().position.y
 			and row.get_global_rect().end.x <= menu.size.x, "Melodies options fit above Start")
 	await _suite.scroll_menu_to(exercises[Exercises.Kind.INTERVAL])
 	_suite.tap(exercises[Exercises.Kind.INTERVAL].get_global_rect().get_center())
-	_expect(not menu._arpeggio_section.visible and menu._difficulty_section.visible and clefs[0].is_visible_in_tree(),
-		"intervals offer difficulty and clef")
+	_expect(not menu._arpeggio_section.visible and menu._interval_section.visible and clefs[0].is_visible_in_tree(),
+		"intervals offer a profile and clef")
 	await _suite.scroll_menu_to(levels[0])
 	for group: Array in [levels, clefs]:
 		for index in range(group.size() - 1):
-			_expect(group[index].get_rect().end.x < group[index + 1].position.x, "choices do not overlap")
+			_expect(not group[index].get_global_rect().intersects(group[index + 1].get_global_rect()), "choices do not overlap")
 		for row: Button in group:
 			await _suite.scroll_menu_to(row)
 			_suite.tap(row.get_global_rect().get_center())
@@ -96,7 +91,7 @@ func _check_menu(menu: Control, settings_path: String) -> void:
 	var loaded := Settings.new(settings_path)
 	loaded.load_settings()
 	_expect(loaded.mode == Settings.Mode.MELODIES and loaded.melody_kind == Exercises.Kind.INTERVAL
-		and loaded.melody_difficulty == Exercises.Difficulty.ADVANCED and loaded.melody_clef == Notes.Clef.BASS,
+		and loaded.intervals.profile == Intervals.Profile.EXACT and loaded.intervals.clef == Notes.Clef.BASS,
 		"interval settings persist")
 	await _suite.scroll_menu_to(exercises[Exercises.Kind.ARPEGGIO])
 	_suite.tap(exercises[Exercises.Kind.ARPEGGIO].get_global_rect().get_center())
@@ -107,7 +102,7 @@ func _check_menu(menu: Control, settings_path: String) -> void:
 	_suite.tap(menu._melodic_profile_buttons[Reading.Profile.COMPLEX].get_global_rect().get_center())
 	await _suite.scroll_menu_to(clefs[Notes.Clef.BASS])
 	_suite.tap(clefs[Notes.Clef.BASS].get_global_rect().get_center())
-	_expect(not menu._arpeggio_section.visible and not menu._difficulty_section.visible,
+	_expect(not menu._arpeggio_section.visible and not menu._interval_section.visible,
 		"reading uses its own profile controls")
 	var config := ConfigFile.new()
 	config.load(settings_path)
@@ -115,7 +110,7 @@ func _check_menu(menu: Control, settings_path: String) -> void:
 	config.erase_section_key("melodies", "clef")
 	config.save(settings_path)
 	loaded.load_settings()
-	_expect(loaded.melody_kind == Exercises.Kind.PHRASE and loaded.melody_difficulty == Exercises.Difficulty.ADVANCED
+	_expect(loaded.melody_kind == Exercises.Kind.PHRASE and loaded.intervals.profile == Intervals.Profile.EXACT
 		and loaded.melody_length == 4 and loaded.melody_clef == Notes.Clef.TREBLE,
 		"0.5.0 settings retain previous selections and get length/clef defaults")
 	config.set_value("melodies", "kind", "unrecognized")
@@ -130,7 +125,7 @@ func _check_menu(menu: Control, settings_path: String) -> void:
 
 
 func _check_progress() -> void:
-	_game.start(Exercises.Kind.FIRST_PHRASES, Exercises.Difficulty.ADVANCED, 24, Notes.Clef.TREBLE)
+	_game.start_first_phrases(Notes.Clef.TREBLE)
 	var exercise := Exercises.Exercise.new(Exercises.Kind.FIRST_PHRASES, Exercises.Difficulty.BEGINNER, 4, Notes.Clef.TREBLE)
 	var measure := Exercises.Measure.new()
 	exercise.measures.append(measure)
@@ -195,47 +190,11 @@ func _check_progress() -> void:
 	_suite.tap(_game._sound.get_global_rect().get_center())
 
 
-func _check_held_interval() -> void:
-	_game.start(Exercises.Kind.INTERVAL, Exercises.Difficulty.ADVANCED, 24, Notes.Clef.BASS)
-	var exercise := _interval(Exercises.Difficulty.ADVANCED, Notes.Clef.BASS, 0)
-	_game._show_exercise(exercise)
-	var first := exercise.notes[0].midi
-	var second := exercise.notes[1].midi
-	var wrong := first + 1
-	_suite.note_events.clear()
-	_suite.tap(_key_point(first))
-	_suite.tap(_key_point(second))
-	_expect(_game._progress.completed == 0 and _game._interval_answer.text.is_empty()
-		and _piano.held_pitches(36).is_empty(), "success and interval name stay hidden after separate taps")
-	_suite._touch(_key_point(second), 2, true)
-	_suite._touch(_key_point(wrong), 3, true)
-	_expect(_game._progress.completed == 0 and _piano._red_until.has(wrong - 36), "wrong held key flashes red")
-	_suite._touch(_key_point(wrong), 3, false)
-	_suite._touch(_key_point(second), 2, false)
-	_suite._touch(_key_point(first), 1, true)
-	_suite._touch(_key_point(first), 4, true)
-	_suite._touch(_key_point(first), 1, false)
-	await _suite.create_timer(0.92).timeout
-	_expect(_game._progress.exercise == exercise and _game._progress.completed == 0 and _game._interval_answer.text.is_empty(),
-		"holding one pitch has no timing window and never completes")
-	_suite._touch(_key_point(second), 2, true)
-	_expect(_game._progress.completed == 1 and _game._interval_answer.text == "Увеличенная кварта"
-		and _piano._green_keys.has(first - 36) and _piano._green_keys.has(second - 36),
-		"both correct held pitches complete the interval and reveal its name")
-	_expect(_suite.note_events == [first, second, second, wrong, first, first, second],
-		"physical attacks sound the original bass MIDI pitches")
-	_suite._touch(_key_point(second), 2, false)
-	_suite._touch(_key_point(first), 4, false)
-	await _suite.create_timer(0.87).timeout
-	_expect(_game._progress.exercise != exercise and _game._progress.exercise.kind == Exercises.Kind.INTERVAL
-		and _game._progress.exercise.clef == Notes.Clef.BASS and _game._progress.completed == 0 and _game._interval_answer.text.is_empty(),
-		"interval rotates automatically and hides the next name")
-
-
 func _check_landscape() -> void:
+	var generator := Exercises.new()
 	var samples := {
-		"treble-harmonic-interval": _interval(1, Notes.Clef.TREBLE, 1),
-		"bass-harmonic-interval": _interval(2, Notes.Clef.BASS, 2),
+		"treble-first-phrases": generator.next_first_phrase(Notes.Clef.TREBLE),
+		"bass-first-phrases": generator.next_first_phrase(Notes.Clef.BASS),
 	}
 	_export_samples(samples)
 	for resolution: Vector2i in RESOLUTIONS:
@@ -250,15 +209,6 @@ func _check_landscape() -> void:
 			var space := _game._staff.staff_space() * _root.get_final_transform().x.length()
 			_expect(space >= 11.0, "readable staff spacing for %s at %s" % [label, resolution])
 			await _capture(label)
-		if resolution == RESOLUTIONS[0]:
-			var interval: Exercises.Exercise = samples["bass-harmonic-interval"]
-			_game._show_exercise(interval)
-			_suite._touch(_key_point(interval.notes[0].midi), 0, true)
-			_suite._touch(_key_point(interval.notes[1].midi), 1, true)
-			await _capture("bass-interval-answer")
-			_suite._touch(_key_point(interval.notes[0].midi), 0, false)
-			_suite._touch(_key_point(interval.notes[1].midi), 1, false)
-			_game._success.stop()
 
 
 func _export_samples(captures: Dictionary) -> void:
@@ -271,28 +221,19 @@ func _export_samples(captures: Dictionary) -> void:
 	file.store_string("Pitch names use C4 for MIDI 60. Durations are shown after each event. Parentheses group pitches played together. Vertical bars divide measures. Natural-minor phrases use the unaltered scale. Patterns are original to Niks Piano.\n\n")
 	for label: String in captures:
 		_write_example(file, label.replace("-", " ").capitalize(), captures[label])
-	seed(50112)
-	var generator := Exercises.new()
-	for clef: Notes.Clef in Notes.Clef.values():
-		for level: Exercises.Difficulty in Exercises.Difficulty.values():
-			var exercise := generator.next(Exercises.Kind.INTERVAL, level, Exercises.DEFAULT_LENGTH, clef)
-			var title := "%s %s harmonic interval" % ["Treble" if clef == Notes.Clef.TREBLE else "Bass", LEVEL_NAMES[level]]
-			_write_example(file, title, exercise)
 
 
 func _write_example(file: FileAccess, title: String, exercise: Exercises.Exercise) -> void:
 	var harmony := exercise.chord_symbol
-	if exercise.kind == Exercises.Kind.INTERVAL:
-		harmony = exercise.interval_name
 	var accidental := "no key signature"
 	if exercise.key_signature != 0:
 		var count := absi(exercise.key_signature)
 		var sign := "sharp" if exercise.key_signature > 0 else "flat"
 		accidental = "key signature with %d %s%s" % [count, sign, "s" if count > 1 else ""]
 	file.store_string("## %s\n\n" % title)
-	file.store_string("%s · %s · %s · 4/4 · %s · %d physical note %s · %s\n\n" % [
+	file.store_string("%s · %s · %s · 4/4 · %s · %d physical note attacks · %s\n\n" % [
 		"Treble" if exercise.clef == Notes.Clef.TREBLE else "Bass", LEVEL_NAMES[exercise.difficulty].capitalize(),
-		harmony, accidental, exercise.notes.size(), "presses together" if exercise.kind == Exercises.Kind.INTERVAL else "attacks",
+		harmony, accidental, exercise.notes.size(),
 		exercise.template_id])
 	var measures := PackedStringArray()
 	var midi := PackedStringArray()
@@ -309,12 +250,6 @@ func _write_example(file: FileAccess, title: String, exercise: Exercises.Exercis
 			events.append("%s %s" % [text, {1: "⅛", 2: "¼", 4: "½", 8: "whole"}[event.duration]])
 		measures.append(" · ".join(events))
 	file.store_string("**Measures** %s\n\n**MIDI** %s\n\n" % [" | ".join(measures), " ".join(midi)])
-
-
-static func _interval(level: Exercises.Difficulty, clef: Notes.Clef, pattern: int) -> Exercises.Exercise:
-	var exercise := Exercises.Exercise.new(Exercises.Kind.INTERVAL, level, 4, clef)
-	Exercises._make_interval(exercise, pattern)
-	return exercise
 
 
 func _check_touch_targets() -> void:

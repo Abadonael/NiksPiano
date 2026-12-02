@@ -40,14 +40,6 @@ func show_feedback(key: int, accepted: bool) -> void:
 		mark_wrong(key)
 
 
-func held_pitches(first_midi: int) -> Array[int]:
-	var pitches: Array[int] = []
-	for key in _held.values():
-		if key >= 0:
-			pitches.append(first_midi + key)
-	return pitches
-
-
 func _gui_input(event: InputEvent) -> void:
 	if event.device == InputEvent.DEVICE_ID_EMULATION:
 		return

@@ -4,49 +4,12 @@ const Exercises := preload("res://scripts/melody_exercises.gd")
 const MelodicReading := preload("res://scripts/melodic_reading.gd")
 const Notes := preload("res://scripts/notes.gd")
 const Chords := preload("res://scripts/chords.gd")
-const TRIALS := 160
-const INTERVAL_NAMES := [
-	["Малая терция", "Большая терция", "Чистая кварта", "Чистая квинта", "Малая терция", "Чистая квинта"],
-	["Малая секунда", "Малая секунда", "Малая терция", "Чистая кварта", "Чистая квинта",
-		"Большая секста", "Большая секста", "Чистая октава", "Большая секунда", "Большая терция", "Малая секста"],
-	["Увеличенная кварта", "Уменьшённая квинта", "Уменьшённая кварта", "Уменьшённая квинта", "Уменьшённая квинта",
-		"Малая септима", "Малая септима", "Малая септима", "Большая септима", "Большая септима"],
-]
 const CLEF_BOTTOM := [30, 18]
 const FIRST_FAMILIES := ["ascending", "descending", "direction-change", "repeated-notes", "small-skip"]
 
 
 func run(suite: SceneTree) -> void:
-	seed(50112)
 	_check_written_music(suite)
-	var total := 0
-	var generator := Exercises.new()
-	for clef: Notes.Clef in Notes.Clef.values():
-		for level: Exercises.Difficulty in Exercises.Difficulty.values():
-			var catalog: Dictionary[String, bool] = {}
-			var patterns: Dictionary[String, bool] = {}
-			var previous: Exercises.Exercise
-			for trial in range(TRIALS):
-				var exercise := generator.next(Exercises.Kind.INTERVAL, level, 4, clef)
-				if exercise == null:
-					suite.expect(false, "generator must return an exercise")
-					return
-				var sample := "interval, %s, %s, trial %d" % [level, clef, trial]
-				suite.expect(exercise.clef == clef and exercise.difficulty == level and exercise.kind == Exercises.Kind.INTERVAL,
-					"requested configuration is preserved " + sample)
-				suite.expect(Exercises.is_valid(exercise), "structural validation " + sample)
-				_check_measures(suite, exercise, 4, sample)
-				_check_interval(suite, exercise, sample)
-				if previous != null:
-					suite.expect(exercise.template_id != previous.template_id, "intervals rotate")
-				catalog[exercise.interval_name] = true
-				patterns[exercise.template_id] = true
-				previous = exercise
-				total += 1
-			var counts := [4, 9, 5]
-			suite.expect(catalog.size() == counts[level] and patterns.size() >= 3,
-				"every intended interval quality appears for the difficulty and clef")
-	print("Harmonic Interval theory: %d seeded exercises across all difficulties and clefs." % total)
 	_check_first_phrases(suite)
 
 
@@ -61,7 +24,7 @@ func _check_first_phrases(suite: SceneTree) -> void:
 		for cycle in range(32):
 			var coverage: Dictionary[String, bool] = {}
 			for draw in range(FIRST_FAMILIES.size()):
-				var phrase := generator.next(Exercises.Kind.FIRST_PHRASES, draw % 3, 24, clef)
+				var phrase := generator.next_first_phrase(clef)
 				suite.expect(phrase != null, "First Phrases generator returns an exercise")
 				if phrase == null:
 					return
@@ -114,7 +77,6 @@ static func _first_phrase_family(degrees: Array[int]) -> String:
 
 
 func _check_measures(suite: SceneTree, exercise: Exercises.Exercise, length: int, sample: String) -> void:
-	var interval := exercise.kind == Exercises.Kind.INTERVAL
 	var attacks := 0
 	var first := 60 if exercise.clef == Notes.Clef.TREBLE else 36
 	for measure in exercise.measures:
@@ -143,18 +105,9 @@ func _check_measures(suite: SceneTree, exercise: Exercises.Exercise, length: int
 					and pitch.midi == (pitch.octave + 1) * 12 + int(Chords.WHITE_PITCHES[pitch.letter]) + pitch.accidental
 					and pitch.midi in range(first, first + 24), "written pitches match staff and keyboard " + sample)
 		suite.expect(beats == 8, "each measure sums to four beats " + sample)
-	suite.expect(exercise.time_signature == Vector2i(4, 4) and attacks == (1 if interval else length)
-		and exercise.measures.size() == (1 if interval else length / 4.0)
-		and exercise.notes.size() == (2 if interval else length), "selected length gives total notes and bars " + sample)
-
-
-func _check_interval(suite: SceneTree, exercise: Exercises.Exercise, sample: String) -> void:
-	var black := 0
-	for note in exercise.notes:
-		black += int(note.midi % 12 in Chords.BLACK_PITCHES)
-	var index := exercise.template_id.get_slice("-", 2).to_int() - 1
-	suite.expect(exercise.interval_name == INTERVAL_NAMES[exercise.difficulty][index] and black <= exercise.difficulty
-		and exercise.notes[0].midi < exercise.notes[1].midi, "interval size, spelling and black-key budget " + sample)
+	suite.expect(exercise.time_signature == Vector2i(4, 4) and attacks == length
+		and exercise.measures.size() == length / 4.0
+		and exercise.notes.size() == length, "selected length gives total notes and bars " + sample)
 
 
 func _check_written_music(suite: SceneTree) -> void:
@@ -179,10 +132,6 @@ func _check_written_music(suite: SceneTree) -> void:
 	suite.expect(Notes.ledger_steps(Notes.diatonic_step(2, 0, Notes.Clef.BASS)) == [-2, -4]
 		and Notes.ledger_steps(Notes.diatonic_step(3, 6, Notes.Clef.BASS)).is_empty()
 		and Notes.ledger_steps(Notes.diatonic_step(4, 0, Notes.Clef.BASS)) == [10], "bass ledger lines around the keyboard boundaries")
-	var c := Exercises.SpelledNote.new(60, 0)
-	suite.expect(Exercises.name_interval(c, Exercises.SpelledNote.new(66, 3)) == "Увеличенная кварта"
-		and Exercises.name_interval(c, Exercises.SpelledNote.new(66, 4)) == "Уменьшённая квинта",
-		"equal-sized tritones have different interval names")
 	var underfull := MelodicReading.new(MelodicReading.Configuration.new()).next()
 	underfull.measures[0].events[3].duration = Exercises.EIGHTH
 	suite.expect(not Exercises.is_valid(underfull), "measure validation rejects an otherwise valid underfull phrase")

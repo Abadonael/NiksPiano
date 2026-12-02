@@ -200,7 +200,7 @@ func _check_migration(path: String) -> void:
 func _check_workflow(path: String) -> void:
 	await _activate(_menu._mode_buttons[Settings.Mode.MELODIES])
 	await _activate(_menu._exercise_buttons[Exercises.Kind.ARPEGGIO])
-	_expect(_menu._arpeggio_section.is_visible_in_tree() and not _menu._difficulty_section.is_visible_in_tree()
+	_expect(_menu._arpeggio_section.is_visible_in_tree() and not _menu._interval_section.is_visible_in_tree()
 		and _menu._arpeggio_chord_name.text == "C major · До мажор" and _menu._arpeggio_notes.text == "C – E – G",
 		"default Arpeggio configuration")
 	for button: Button in _menu._arpeggio_positions + _menu._arpeggio_movements + _menu._arpeggio_chord_modes:

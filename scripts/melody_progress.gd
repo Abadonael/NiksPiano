@@ -13,18 +13,9 @@ func reset(next_exercise: Exercises.Exercise) -> void:
 	completed = 0
 
 
-func press(midi: int, held: Array[int] = []) -> Result:
+func press(midi: int) -> Result:
 	if exercise == null or completed == exercise.attack_count:
 		return Result.IGNORED
-	if exercise.kind == Exercises.Kind.INTERVAL:
-		var lower := exercise.notes[0].midi
-		var upper := exercise.notes[1].midi
-		if midi != lower and midi != upper:
-			return Result.WRONG
-		if lower in held and upper in held:
-			completed = 1
-			return Result.COMPLETE
-		return Result.CORRECT
 	var expected := exercise.notes[completed].midi
 	if exercise.study == Exercises.Study.SIGN_ORDER:
 		var low := Exercises.first_midi(exercise.clef)
