@@ -266,14 +266,12 @@ func _check_notes_and_chords() -> void:
 	await _open_mode(Settings.Mode.STAFF)
 	_check_settings(Settings.Mode.STAFF)
 	await _capture("07-staff-settings")
-	for button: Button in _menu._octave_buttons:
-		_check_text(button)
-	await _activate(_menu._octave_buttons[3])
-	_check(_app.preferences.staff_octaves == 0 and _menu._start.disabled and _menu._staff_status.visible,
-		"removing the last octave explains why Start is unavailable")
+	var sectors: Array[Button] = _menu._octave_map._sectors
+	await _activate(sectors[3])
+	_check(_app.preferences.staff_octaves == 0 and _menu._start.disabled,
+		"removing the last octave disables Start")
 	await _activate(_menu._staff_clef_buttons[1])
-	await _activate(_menu._octave_buttons[2])
-	_check(_menu._octave_buttons[2].button_pressed, "octave label selects the region")
+	_check(sectors[2].button_pressed, "the bass preset selects the Small octave region")
 	_click(_menu._start)
 	await _settle()
 	_check(_only_visible(_app._game) and _app._game._staff_mode and _app._game._staff.target.octave == 3

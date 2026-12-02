@@ -77,19 +77,18 @@ func _run() -> void:
 	expect(menu._start.get_global_rect().end.y <= menu.size.y, "start fits")
 	expect(menu._scroll.get_global_rect().end.y < menu._start.get_global_rect().position.y, "all staff ranges scroll above fixed Start")
 
-	await scroll_menu_to(menu._octave_buttons[3])
-	click(menu._octave_buttons[3].get_global_rect().get_center())
+	var sectors: Array[Button] = menu._octave_map._sectors
+	await scroll_menu_to(sectors[3])
+	click(sectors[3].get_global_rect().get_center())
 	expect(app.preferences.staff_octaves == 0 and menu._start.disabled
-		and not menu._octave_buttons[3].button_pressed, "deselecting the last octave disables Start")
+		and not sectors[3].button_pressed, "deselecting the last octave disables Start")
 	await scroll_menu_to(menu._staff_clef_buttons[1])
 	click(menu._staff_clef_buttons[1].get_global_rect().get_center())
-	await scroll_menu_to(menu._octave_buttons[2])
-	click(menu._octave_buttons[2].get_global_rect().get_center())
-	expect(menu._octave_buttons[2].button_pressed, "octave is selected with a text button")
+	expect(sectors[2].button_pressed, "the bass preset selects the Small octave sector")
 	menu._scroll.scroll_vertical = 0
 	await _menu_layout_frame()
 	expect(app.preferences.staff_octaves == 1 << 3 and app.preferences.staff_clefs == 1 << Notes.Clef.BASS,
-		"can enable one octave and select bass independently")
+		"the bass preset replaces the previous selection")
 
 	click(menu._start.get_global_rect().get_center())
 	expect(game.visible and not menu.visible and game._staff.visible, "staff mode launches from Start")

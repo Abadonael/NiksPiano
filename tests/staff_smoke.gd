@@ -9,7 +9,7 @@ const Menu := preload("res://scripts/menu.gd")
 const Game := preload("res://scripts/game.gd")
 const Map := preload("res://scripts/octave_map.gd")
 const PianoAudio := preload("res://scripts/piano_audio.gd")
-const OUTPUT := "res://builds/screenshots/0.7.4-staff-visual-fix"
+const OUTPUT := "res://builds/screenshots/0.7.11-staff-map"
 const S23 := Vector2i(360, 732)
 const DEFAULT := [1 << 4, 1, Notes.Reach.STAFF]
 const NATURALS := [0, 2, 4, 5, 7, 9, 11]
@@ -53,7 +53,7 @@ func _run() -> void:
 	if _headless:
 		root.size = S23
 	_window = root.size
-	_folder = "res://.godot/checks/staff-074-%d" % OS.get_process_id()
+	_folder = "res://.godot/checks/staff-map-%d" % OS.get_process_id()
 	_check(DirAccess.make_dir_recursive_absolute(_folder) == OK, "isolated settings directory")
 	if not _headless:
 		_check(DirAccess.make_dir_recursive_absolute(OUTPUT) == OK, "screenshot directory")
@@ -87,48 +87,71 @@ func _check_clef_presets() -> void:
 	_check(_settings.staff_configuration() == DEFAULT, "fresh entry starts with the approved default")
 	_check_layout()
 	var default_layout := _staff_layout_rects()
-	await _capture_pool("01-treble-first")
+	await _capture_pool("01-default-treble")
+
+	var played_before := _played.size()
+	await _tap(_octave(5), _menu._octave_map._key_top() + Map.KEY_HEIGHT * 0.3)
+	_check(_settings.staff_octaves == (1 << 4) | (1 << 5), "one touch on the keyboard toggles the entire octave once")
+	await _tap(_octave(4), _menu._octave_map.size.y - Map.LABEL_HEIGHT * 0.5)
+	_check(_settings.staff_octaves == 1 << 5, "a touch on the label toggles the same sector")
+	await _activate(_menu._staff_clef_buttons[0])
+	_check(_settings.staff_configuration() == DEFAULT, "pressing the active treble button restores First")
+	await _tap(_octave(1), _menu._octave_map._key_top() + Map.KEY_HEIGHT * 0.3)
+	_check(_settings.staff_configuration() == DEFAULT and _octave(1).disabled,
+		"an unavailable sector ignores a touch")
+	await _tap(_octave(4), Map.INSET + 12.0)
+	_check(_settings.staff_octaves == 0 and _menu._start.disabled and not _game.visible,
+		"tapping the last selected staff sector empties the selection and disables Start")
+	_check(default_layout == _staff_layout_rects(), "empty selection leaves the controls in place")
+	_check(_played.size() == played_before, "staff, keyboard, labels and disabled sectors never play audio")
+	await _capture_pool("08-empty-selection")
+	_app._show_game()
+	_check(_menu.visible and not _game.visible, "launch rejects an empty pool even outside the button")
+	await _activate(_menu._staff_clef_buttons[0])
 
 	await _activate(_menu._staff_clef_buttons[1])
 	_check(_settings.staff_configuration() == [1 << 3, 2, Notes.Reach.STAFF] and _octave(3).button_pressed
 		and _midi_ids(_settings.staff_pool().pitches) == SMALL, "direct bass switch starts in the complete Small octave")
-	await _capture_pool("02-bass-small-default")
+	await _capture_pool("02-bass-small")
+	await _activate(_octave(2))
+	await _activate(_menu._staff_clef_buttons[1])
+	_check(_settings.staff_octaves == 1 << 3, "pressing the active bass button restores Small")
 	await _activate(_menu._staff_clef_buttons[2])
 	_check(_settings.staff_configuration() == [(1 << 3) | (1 << 4), 3, Notes.Reach.STAFF]
 		and _octave(3).button_pressed and _octave(4).button_pressed, "Both defaults to Small and First")
-	await _capture_pool("03-both-default")
-	await _activate(_menu._staff_clef_buttons[0])
-	_check(_settings.staff_configuration() == DEFAULT, "returning to treble restores First before a manual edit")
-	await _activate(_menu._staff_reach_buttons[Notes.Reach.THREE])
-	await _activate(_menu._staff_clef_buttons[1])
-	_check(_settings.staff_configuration() == [1 << 3, 2, Notes.Reach.THREE],
-		"changing ledger allowance keeps the selection managed and a clef switch preserves the allowance")
-	await _activate(_menu._staff_clef_buttons[0])
-	await _activate(_menu._staff_reach_buttons[Notes.Reach.STAFF])
-
-	await _tap(_octave(5))
-	_check(default_layout == _staff_layout_rects() and not _menu._scroll.get_v_scroll_bar().visible,
-		"adding an octave does not resize, shift or clip the preview and controls")
-	await _capture_pool("04-treble-first-second")
-	await _activate(_menu._staff_reach_buttons[Notes.Reach.THREE])
+	await _capture_pool("03-both-clefs")
+	_check_layout()
 	await _activate(_octave(3))
-	await _capture_pool("05-treble-three")
+	await _activate(_menu._staff_clef_buttons[2])
+	_check(_settings.staff_octaves == (1 << 3) | (1 << 4), "pressing the active Both button restores both octaves")
+
+	await _activate(_menu._staff_clef_buttons[0])
+	_check(_settings.staff_configuration() == DEFAULT, "returning to treble restores First")
+	await _activate(_menu._staff_reach_buttons[Notes.Reach.THREE])
+	_check(_settings.staff_octaves == 1 << 4 and not _octave(3).disabled and not _octave(6).disabled,
+		"widening ledger reach exposes octaves without selecting them")
+	await _activate(_octave(3))
+	await _capture_pool("06-three-ledger-lines")
 	await _activate(_menu._staff_reach_buttons[Notes.Reach.FIVE])
 	await _activate(_octave(6))
-	await _capture_pool("06-treble-five")
-	var manual_octaves := _settings.staff_octaves
-	await _activate(_menu._staff_clef_buttons[1])
-	_check(_settings.staff_configuration() == [manual_octaves, 2, Notes.Reach.FIVE]
-		and _octave(6).disabled, "manual octaves are preserved even when one is unavailable in the new clef")
-	await _activate(_octave(1))
 	await _activate(_octave(2))
-	await _capture_pool("07-bass-five")
-	await _activate(_menu._staff_clef_buttons[2])
-	await _capture_pool("08-both-five")
-
-	await _activate(_menu._back)
-	await _activate(_menu._mode_buttons[Settings.Mode.STAFF])
-	_check(_settings.staff_configuration() == DEFAULT, "a new Staff session resets the manual selection")
+	_check(_settings.staff_octaves == (1 << 2) | (1 << 3) | (1 << 4) | (1 << 6)
+		and not _octave(5).disabled and not _octave(5).button_pressed,
+		"nonadjacent available octaves can be selected independently")
+	await _capture_pool("04-nonadjacent-octaves-five-lines")
+	await _activate(_menu._staff_reach_buttons[Notes.Reach.THREE])
+	_check(_settings.staff_octaves == (1 << 3) | (1 << 4) | (1 << 6) and _octave(2).disabled,
+		"reducing ledger reach removes only the fully unavailable selection")
+	await _activate(_menu._staff_reach_buttons[Notes.Reach.STAFF])
+	_check(_settings.staff_configuration() == DEFAULT and _octave(3).disabled and _octave(6).disabled,
+		"leaving only the staff removes other unavailable selections")
+	await _capture_pool("05-unavailable-octaves")
+	await _activate(_menu._staff_reach_buttons[Notes.Reach.FIVE])
+	_check(_settings.staff_octaves == 1 << 4 and not _octave(2).disabled and not _octave(2).button_pressed,
+		"widening reach does not restore a deselected octave")
+	await _activate(_menu._staff_clef_buttons[1])
+	_check(_settings.staff_configuration() == [1 << 3, 2, Notes.Reach.FIVE], "a clef preset preserves ledger allowance")
+	await _activate(_menu._staff_reach_buttons[Notes.Reach.STAFF])
 	await _activate(_menu._staff_clef_buttons[1])
 	_check(not _octave(4).disabled, "First is available in bass with Only Staff")
 	await _activate(_octave(4))
@@ -136,26 +159,19 @@ func _check_clef_presets() -> void:
 	var c4_only := [1 << 4, 2, Notes.Reach.STAFF]
 	_check(_settings.staff_configuration() == c4_only and _midi_ids(_settings.staff_pool().pitches) == [60]
 		and not _menu._start.disabled, "manual bass First allows an intentional C4-only exercise")
-	await _capture_pool("09-bass-c4-only")
+	await _capture_pool("07-partial-bass-c4")
 	await _activate(_menu._start)
 	_check(_game.visible and _game._staff.target != null and _game._staff.target.midi == 60
 		and _game._staff.target.clef == Notes.Clef.BASS, "C4-only launches in bass")
 	await _activate(_game._menu)
 	_check(_settings.staff_configuration() == c4_only, "returning from gameplay preserves the selection and allowance")
-	await _activate(_menu._staff_clef_buttons[2])
-	_check(_settings.staff_configuration() == [1 << 4, 3, Notes.Reach.STAFF],
-		"after gameplay Both preserves manual First without adding Small")
-	await _activate(_menu._staff_clef_buttons[1])
-	_check(_settings.staff_configuration() == c4_only and not _menu._start.disabled,
-		"switching back keeps the intentional C4-only configuration")
-	await _activate(_octave(4))
-	await _activate(_menu._staff_clef_buttons[0])
-	_check(_settings.staff_octaves == 0 and _menu._start.disabled,
-		"manually deselecting the last octave keeps an empty selection when the clef changes")
 	var reloaded := Settings.new(_settings._path)
 	reloaded.load_settings()
 	_check(reloaded.letter_names and reloaded.melody_length == 8 and not reloaded.free_locked and reloaded.circle_sector == 4,
 		"Staff presets preserve other modes' saved preferences")
+	await _activate(_menu._back)
+	await _activate(_menu._mode_buttons[Settings.Mode.STAFF])
+	_check(_settings.staff_configuration() == DEFAULT, "a fresh workspace entry resets all three settings")
 	await _activate(_menu._back)
 
 
@@ -164,8 +180,7 @@ func _check_matrix() -> void:
 	_check(Notes.OCTAVE_LABELS == [
 		"Контроктава", "Большая октава", "Малая октава", "Первая октава", "Вторая октава", "Третья октава"],
 		"six Russian octave labels")
-	_check(Map.OCTAVE_CAPTIONS == ["Контр.", "Большая", "Малая", "Первая", "Вторая", "Третья"],
-		"only the preview uses short octave labels")
+	_check(Map.OCTAVE_CAPTIONS == ["Контр.", "Большая", "Малая", "1-я", "2-я", "3-я"], "approved map labels")
 	_check(Notes.diatonic_step(4, 1, Notes.Clef.TREBLE) == -1
 		and Notes.diatonic_step(4, 2, Notes.Clef.TREBLE) == 0, "treble D4 is below the staff and E4 is on the bottom line")
 	for octave in range(1, 7):
@@ -237,6 +252,11 @@ func _check_matrix_preview(expected: Dictionary, available: int, octaves: int, c
 		row[id] = expected[id]
 	_check(map._eligible_keys == expected_midi and map._selected_octaves == (octaves & available),
 		"preview keyboard exactly matches specification for " + context)
+	for octave in range(1, 7):
+		var bit := 1 << octave
+		_check(_octave(octave).disabled == ((available & bit) == 0)
+			and _octave(octave).button_pressed == ((available & octaves & bit) != 0),
+			"map sector availability and selection match the specification for " + context)
 	_check(_written_pairs(map._treble) == expected_treble and map._treble.size() == expected_treble.size()
 		and _written_pairs(map._bass) == expected_bass and map._bass.size() == expected_bass.size(),
 		"preview staff rows exactly match specification for " + context)
@@ -338,7 +358,6 @@ func _check_core_gameplay() -> void:
 
 	await _activate(_menu._staff_clef_buttons[1])
 	await _activate(_octave(2))
-	await _activate(_octave(3))
 	await _capture_pool("04-bass-great-small-only")
 	await _check_game_cycle((1 << 2) | (1 << 3), 2, Notes.Reach.STAFF, 36, "11-game-bass-c2")
 	await _activate(_octave(2))
@@ -349,6 +368,7 @@ func _check_core_gameplay() -> void:
 	await _capture_pool("07-bass-contra-three")
 	await _activate(_octave(1))
 	await _activate(_menu._staff_clef_buttons[0])
+	await _activate(_octave(4))
 	await _activate(_octave(3))
 	await _capture_pool("05-treble-small-three")
 	await _activate(_menu._staff_reach_buttons[Notes.Reach.FIVE])
@@ -362,8 +382,9 @@ func _check_core_gameplay() -> void:
 	await _activate(_octave(6))
 	await _capture_pool("06-treble-third-five")
 	await _activate(_menu._staff_clef_buttons[2])
+	await _activate(_octave(3))
 	await _activate(_octave(2))
-	await _activate(_octave(4))
+	await _activate(_octave(6))
 	await _capture_pool("08-both-mixed-five")
 	await _check_game_cycle((1 << 2) | (1 << 4) | (1 << 6), 3, Notes.Reach.FIVE)
 	await _activate(_menu._back)
@@ -482,54 +503,19 @@ func _check_ui() -> void:
 	_check(_settings.staff_configuration() == DEFAULT and _menu._staff_clef_buttons[0].button_pressed
 		and _menu._staff_reach_buttons[0].button_pressed and _octave(4).button_pressed,
 		"fresh menu shows treble, first octave and only staff")
-	_check(not _menu._start.disabled and not _menu._staff_status.visible and _menu._start.text == "СТАРТ",
-		"Start is enabled with no additional status text")
+	_check(not _menu._start.disabled and _menu._start.text == "СТАРТ", "Start is enabled")
 	_check_layout()
 	var map := _menu._octave_map
-	_check(map.mouse_filter == Control.MOUSE_FILTER_IGNORE and map.get_child_count() == 0, "preview is a passive drawing")
 	_check(_menu._scroll.get_global_rect().grow(1.0).encloses(map.get_global_rect()),
 		"the whole default preview fits above Start without scrolling")
-	var default_layout := _staff_layout_rects()
 	_check(not _menu._scroll.get_v_scroll_bar().visible, "default layout does not scroll")
-	await _capture_pool("01-default")
-	_click(map.get_global_rect().get_center())
-	_check(_settings.staff_configuration() == DEFAULT, "pressing the preview cannot change preferences")
-
-	await _tap(_octave(4))
-	_check(_menu._start.disabled and _menu._staff_status.visible and _settings.staff_octaves == 0,
-		"empty choice disables Start and explains it")
-	_check(default_layout == _staff_layout_rects() and not _menu._scroll.get_v_scroll_bar().visible,
-		"empty warning leaves widths, margins, preview, footer and scrollbar unchanged")
-	await _capture_pool("02-empty")
-	_app._show_game()
-	_check(_menu.visible and not _game.visible, "launch rejects an empty pool even outside the button")
-	await _activate(_octave(1))
-	_check(_settings.staff_octaves == 0 and _octave(1).disabled and not _octave(1).button_pressed,
-		"unavailable octave cannot become selected")
-	await _activate(_menu._staff_clef_buttons[1])
-	await _activate(_octave(2))
-	_check(_settings.staff_octaves == 1 << 2 and _midi_ids(_settings.staff_pool().pitches) == GREAT,
-		"bass Great Octave agrees with the preview and is complete")
-	await _capture_pool("smoke-bass-great")
-	await _activate(_octave(3))
-	await _capture_pool("04-bass")
-	await _activate(_menu._staff_clef_buttons[0])
-	_check(_settings.staff_octaves == (1 << 2) | (1 << 3) and _octave(2).disabled and not _octave(2).button_pressed
-		and _menu._start.disabled and _menu._staff_status.visible, "changing clef retains dormant choices without showing them selected")
-	await _activate(_menu._staff_reach_buttons[Notes.Reach.THREE])
-	_check(_octave(3).button_pressed and not _octave(2).button_pressed and not _menu._start.disabled,
-		"widening reach restores only the eligible dormant choices")
-	await _activate(_octave(4))
-	await _activate(_octave(5))
-	await _capture_pool("05-treble-three-multiple")
-	await _activate(_menu._staff_reach_buttons[Notes.Reach.FIVE])
-	await _activate(_octave(6))
-	await _capture_pool("06-treble-five")
 	await _activate(_menu._staff_clef_buttons[2])
+	await _activate(_menu._staff_reach_buttons[Notes.Reach.FIVE])
 	await _activate(_octave(1))
+	await _activate(_octave(6))
 	_check(_octave(1).button_pressed and _octave(6).button_pressed and _menu._staff_clef_buttons[2].button_pressed,
 		"mixed clefs support nonadjacent low and high selections together")
-	await _capture_pool("07-both-clefs")
+	await _capture_pool("09-both-clefs-wide-range")
 	_check_layout()
 	var scroll_rect := _menu._scroll.get_global_rect()
 	if map.get_global_rect().end.y > scroll_rect.end.y:
@@ -537,7 +523,7 @@ func _check_ui() -> void:
 		await _settle()
 		_check(scroll_rect.grow(1.0).encloses(map.get_global_rect()), "scrolling reveals the complete two-clef preview")
 		if not _headless:
-			await _capture("07-both-clefs-scrolled")
+			await _capture("09-both-clefs-scrolled")
 	var reloaded := Settings.new(_settings._path)
 	reloaded.load_settings()
 	_check(reloaded.staff_configuration() == _settings.staff_configuration(), "controls persist all three preferences")
@@ -583,7 +569,7 @@ func _check_ui() -> void:
 	_check(_settings.staff_configuration() == DEFAULT, "every fresh entry resets all three Staff settings")
 	await _activate(_menu._back)
 	await _activate(_menu._mode_buttons[Settings.Mode.NAMES])
-	_check(_menu._start.text == "Начать" and not _menu._staff_status.visible, "Note Names retains its original settings")
+	_check(_menu._start.text == "Начать", "Note Names retains its original settings")
 	await _activate(_menu._naming_buttons[1])
 	await _activate(_menu._start)
 	_check(_game.visible and not _game._staff.visible and _game._note_name.text == Notes.LETTERS[_game._answer],
@@ -623,16 +609,28 @@ func _check_game_feedback() -> void:
 
 func _check_layout() -> void:
 	var page: VBoxContainer = _menu._settings_pages[Settings.Mode.STAFF]
+	var map := _menu._octave_map
 	var scroll := _menu._scroll.get_global_rect()
 	var start := _menu._start.get_global_rect()
 	_check(_menu.get_global_rect().encloses(start) and scroll.end.y <= start.position.y, "Start is fixed below scrolling content")
+	_check(page.get_child_count() == 4 and page.get_child(2) == map and map.get_child_count() == 6,
+		"the map sits between the clef and ledger sections and owns all six octave controls")
 	var previous := -INF
 	for section: Control in page.get_children():
 		var rect := section.get_global_rect()
 		_check(previous <= rect.position.y and rect.position.x >= scroll.position.x and rect.end.x <= scroll.end.x + 1.0,
 			"Staff sections fit horizontally and maintain vertical order")
 		previous = rect.end.y
-	for button: Button in _menu._octave_buttons + _menu._staff_clef_buttons + _menu._staff_reach_buttons:
+	var sector_width := (map.size.x - Map.INSET * 2.0) / 6.0
+	for index in range(6):
+		var sector := _octave(index + 1)
+		_check(is_equal_approx(sector.size.x, sector_width)
+			and is_equal_approx(sector.position.x, Map.INSET + index * sector_width)
+			and sector.get_rect().end.y >= map._key_top() + Map.KEY_HEIGHT + Map.LABEL_HEIGHT - 8.0,
+			"sector spans its aligned staff, keyboard and label column")
+		_check((root.get_final_transform() * sector.get_global_rect()).size.x >= 44.0, "comfortable sector width")
+	_check(not _menu._scroll.get_v_scroll_bar().visible, "map and ledger controls fit in the portrait viewport")
+	for button: Button in _menu._staff_clef_buttons + _menu._staff_reach_buttons:
 		_check(button.get_global_rect().position.x >= scroll.position.x
 			and button.get_global_rect().end.x <= scroll.end.x + 1.0, "control fits horizontally")
 		var height := (root.get_final_transform() * button.get_global_rect()).size.y
@@ -653,8 +651,8 @@ func _check_layout() -> void:
 
 
 func _staff_layout_rects() -> Array[Rect2]:
-	var controls := [_menu._scroll, _menu._start, _menu._staff_status_slot, _menu._octave_map]
-	controls.append_array(_menu._octave_buttons)
+	var controls := [_menu._scroll, _menu._start, _menu._octave_map]
+	controls.append_array(_menu._octave_map._sectors)
 	controls.append_array(_menu._staff_clef_buttons)
 	controls.append_array(_menu._staff_reach_buttons)
 	var bounds: Array[Rect2] = []
@@ -683,20 +681,32 @@ func _capture_pool(label: String) -> void:
 	await _settle()
 	var image := await _capture(label)
 	var width := (map.size.x - 2.0 * Map.INSET) / 42.0
+	var key_top := map._key_top()
+	_check(Map.INSET < key_top and key_top + Map.KEY_HEIGHT < map.size.y, "staff is above keys and octave labels are below")
 	for octave in range(1, 7):
+		var band := 1 << octave
+		var available := (_settings.staff_pool().available_octaves & band) != 0
+		var selected := (_settings.staff_octaves & band) != 0
+		var neutral := Map.KEY_INK if available else Map.MUTED_KEY
+		if selected:
+			neutral = Map.SELECTED_KEY
 		for letter in range(7):
 			var x := Map.INSET + width * ((octave - 1) * 7 + letter + 0.5)
-			var pixel := _pixel(image, map.global_position + Vector2(x, Map.KEY_TOP + Map.KEY_HEIGHT * 0.76))
+			var pixel := _pixel(image, map.global_position + Vector2(x, key_top + Map.KEY_HEIGHT * 0.76))
 			var eligible := Notes.midi_for(octave, letter) in expected_keys
-			_check(pixel.to_rgba32() == (Map.ELIGIBLE_KEY if eligible else Map.KEY_INK).to_rgba32(),
+			_check(pixel.to_rgba32() == (Map.ELIGIBLE_KEY if eligible else neutral).to_rgba32(),
 				"on-screen natural key color matches pool for %s octave %d note %d" % [label, octave, letter])
-		var c_key := Map._white_key_rect((octave - 1) * 7, width)
+		for boundary in range(1, 7):
+			var x := Map.INSET + width * ((octave - 1) * 7 + boundary)
+			var pixel := _pixel(image, map.global_position + Vector2(x + width * 0.14, key_top + 20.0))
+			_check((pixel.r < 0.18) == (boundary in [1, 2, 4, 5, 6]), "30 black keys follow the correct pattern")
+		var c_key := map._white_key_rect((octave - 1) * 7, width)
 		var marker := map.global_position + Vector2(c_key.get_center().x, c_key.position.y + c_key.size.y * 0.91)
 		var ink := _pixel(image, marker)
-		_check((ink.r < 0.4 and ink.g < 0.56) == (octave == 4), "only true C4 has a dedicated keyboard marker")
+		_check((ink.r < 0.4 and ink.g - ink.r > 0.14) == (octave == 4), "only true C4 has a dedicated keyboard marker")
 	var button := _octave(4)
-	var dot := _pixel(image, button.global_position + Vector2(button.size.x - 15.0, 13.0))
-	var expected_dot := Map.FreeKeyboard.C4_MARKER_COLOR.lightened(0.27)
+	var dot := _pixel(image, Vector2(button.get_global_rect().end.x - 10.0, map.global_position.y + key_top + Map.KEY_HEIGHT + 10.0))
+	var expected_dot := Map.ORIENTATION_INK
 	_check(absf(dot.r - expected_dot.r) < 0.12 and absf(dot.g - expected_dot.g) < 0.12,
 		"first-octave orientation dot is visible regardless of selection")
 
@@ -706,8 +716,8 @@ func _capture_pool(label: String) -> void:
 		await _settle()
 		_check(scroll_rect.grow(1.0).encloses(map.get_global_rect()), "the entire preview fits after vertical scrolling")
 		image = await _capture(label + "-scrolled")
-	var top := Map.KEY_TOP + Map.KEY_HEIGHT + Map.INSET
-	var height := map.size.y - top - Map.INSET
+	var top := Map.INSET
+	var height := key_top - top
 	if _settings.staff_clefs == Notes.ALL_CLEFS:
 		_check_preview_row(image, map._treble, top, height * 0.5, width)
 		_check_preview_row(image, map._bass, top + height * 0.5, height * 0.5, width)
@@ -734,7 +744,7 @@ func _check_preview_row(image: Image, pitches: Array[Notes.Pitch], top: float, h
 	var origin := _menu._octave_map.global_position
 	for pitch in pitches:
 		var index := (pitch.octave - 1) * 7 + pitch.letter
-		var x := Map._white_key_rect(index, width).get_center().x
+		var x := Map.INSET + width * (index + 0.5)
 		var center := root.get_final_transform() * (origin + Vector2(x, geometry.y_at(pitch.step)))
 		var mid := _notehead_pixel_center(image, center)
 		_check(absf(mid - center.y) <= 1.25, "rendered notehead centers on diatonic step %d" % pitch.step)
@@ -778,7 +788,7 @@ func _capture_notation(label: String, pitch: Notes.Pitch) -> void:
 
 
 func _octave(octave: int) -> Button:
-	return _menu._octave_buttons[octave - 1]
+	return _menu._octave_map._sectors[octave - 1]
 
 
 static func _midi_ids(pitches: Array[Notes.Pitch]) -> Array[int]:
@@ -804,12 +814,13 @@ func _play_key(letter: int) -> void:
 	_click(_game._piano.global_position + Vector2(key.get_center().x, key.end.y - 20.0))
 
 
-func _tap(button: Button) -> void:
+func _tap(button: Button, map_y: float) -> void:
 	_menu._scroll.ensure_control_visible(button)
 	await _settle()
 	for pressed in [true, false]:
 		var event := InputEventScreenTouch.new()
-		event.position = root.get_final_transform() * button.get_global_rect().get_center()
+		var point := Vector2(button.get_global_rect().get_center().x, _menu._octave_map.global_position.y + map_y)
+		event.position = root.get_final_transform() * point
 		event.pressed = pressed
 		Input.parse_input_event(event)
 		Input.flush_buffered_events()
