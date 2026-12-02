@@ -274,7 +274,7 @@ func _check_games(settings_path: String) -> void:
 	await _activate(choices[Exercises.Kind.KEY_SIGNATURES])
 	_check(_menu._order_settings.is_visible_in_tree() and not _menu._major_settings.is_visible_in_tree()
 		and not _menu._reading_settings.is_visible_in_tree()
-		and not _menu._difficulty_section.is_visible_in_tree() and not _menu._length_section.is_visible_in_tree(),
+		and not _menu._difficulty_section.is_visible_in_tree() and not _menu._arpeggio_section.is_visible_in_tree(),
 		"order configuration shows only its settings and clef")
 	await _activate(_menu._order_count_buttons[6])
 	_menu._scroll.ensure_control_visible(_menu._clef_buttons[0])
@@ -350,7 +350,7 @@ func _check_reading_games(settings_path: String) -> void:
 		and studies[2].text == "Чтение в тональности" and studies[2].button_pressed, "all three exercises are available")
 	_check(_menu._reading_settings.is_visible_in_tree() and _menu._major_settings.is_visible_in_tree()
 		and not _menu._order_settings.is_visible_in_tree() and not _menu._difficulty_section.is_visible_in_tree()
-		and not _menu._length_section.is_visible_in_tree() and not _menu._start.disabled, "reading shows its key, approach and clef options")
+		and not _menu._arpeggio_section.is_visible_in_tree() and not _menu._start.disabled, "reading shows its key, approach and clef options")
 	if _graphical and _portrait.x <= 320:
 		await _start_reading(-7, Reading.Approach.ORDINARY, Notes.Clef.TREBLE, "09-small-landscape-c-flat")
 		_check(root.size == Vector2i(_portrait.y, _portrait.x), "small landscape uses the requested viewport")

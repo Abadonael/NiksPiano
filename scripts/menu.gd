@@ -10,6 +10,7 @@ const Settings := preload("res://scripts/settings.gd")
 const PianoAudio := preload("res://scripts/piano_audio.gd")
 const Credits := preload("res://scripts/credits.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
+const Arpeggios := preload("res://scripts/arpeggios.gd")
 const MelodicReading := preload("res://scripts/melodic_reading.gd")
 const KeyTraining := preload("res://scripts/key_signature_training.gd")
 const KeyReading := preload("res://scripts/key_signature_reading.gd")
@@ -71,10 +72,19 @@ var _naming_buttons: Array[Button]
 var _chord_buttons: Array[Button]
 var _exercise_buttons: Array[Button]
 var _difficulty_buttons: Array[Button]
-var _length_buttons: Array[Button]
 var _clef_buttons: Array[Button]
 var _difficulty_section: VBoxContainer
-var _length_section: VBoxContainer
+var _arpeggio_section: VBoxContainer
+var _arpeggio_toggle: Button
+var _arpeggio_chord_name: Label
+var _arpeggio_notes: Label
+var _arpeggio_arrow: Label
+var _arpeggio_picker: VBoxContainer
+var _arpeggio_quality: Array[Button]
+var _arpeggio_roots: Array[Button]
+var _arpeggio_positions: Array[Button]
+var _arpeggio_movements: Array[Button]
+var _arpeggio_chord_modes: Array[Button]
 var _melodic_section: VBoxContainer
 var _melodic_profile_buttons: Array[Button]
 var _melodic_key_toggle: Button
@@ -386,14 +396,7 @@ func _build_melody_settings() -> void:
 		button.pressed.connect(_select_difficulty.bind(level))
 		_difficulty_buttons.append(button)
 
-	_length_section = _section(page, "Количество нот")
-	var counts := _choice_row(_length_section)
-	var length_group := ButtonGroup.new()
-	for count: int in Exercises.LENGTHS:
-		var button := _chip(counts, str(count), length_group)
-		button.pressed.connect(_select_length.bind(count))
-		_length_buttons.append(button)
-
+	_build_arpeggio_settings(page)
 	_build_melodic_reading_settings(page)
 	_build_key_training_settings(page)
 	var clefs := _choice_row(_section(page, "Нотный ключ"))
@@ -402,6 +405,69 @@ func _build_melody_settings() -> void:
 		var button := _chip(clefs, "Скрипичный" if clef == Notes.Clef.TREBLE else "Басовый", clef_group)
 		button.pressed.connect(_select_clef.bind(clef))
 		_clef_buttons.append(button)
+
+
+func _build_arpeggio_settings(page: VBoxContainer) -> void:
+	_arpeggio_section = _column(page, 16)
+	var section := _arpeggio_setting("Аккорд")
+	_arpeggio_toggle = _chip(section, "")
+	_arpeggio_toggle.custom_minimum_size.y = 88
+	_arpeggio_toggle.toggled.connect(_toggle_arpeggio_picker)
+	var inset := MarginContainer.new()
+	inset.mouse_filter = MOUSE_FILTER_IGNORE
+	inset.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	for side in ["left", "right"]:
+		inset.add_theme_constant_override("margin_" + side, 22)
+	_arpeggio_toggle.add_child(inset)
+	var row := _choice_row(inset)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var summary := _column(row, 1)
+	summary.alignment = BoxContainer.ALIGNMENT_CENTER
+	_arpeggio_chord_name = _label("", 30, Style.INK, _style.strong_font)
+	_arpeggio_notes = _label("", 25, Style.SECTION)
+	for label in [_arpeggio_chord_name, _arpeggio_notes]:
+		label.mouse_filter = MOUSE_FILTER_IGNORE
+		summary.add_child(label)
+	_arpeggio_arrow = _label("▾", 28, Style.ICON)
+	_arpeggio_arrow.mouse_filter = MOUSE_FILTER_IGNORE
+	row.add_child(_arpeggio_arrow)
+
+	_arpeggio_picker = _column(section, 8)
+	_arpeggio_picker.hide()
+	_arpeggio_quality = _arpeggio_choices(_arpeggio_picker, ["Мажор", "Минор"], _select_arpeggio_quality)
+	var root_group := ButtonGroup.new()
+	for span in range(2):
+		var roots := _choice_row(_arpeggio_picker)
+		for pitch in range(span * 6, span * 6 + 6):
+			var button := _melodic_chip(roots, "", root_group, 27)
+			button.custom_minimum_size.y = 64
+			button.pressed.connect(_select_arpeggio_root.bind(pitch))
+			_arpeggio_roots.append(button)
+
+	_arpeggio_positions = _arpeggio_choices(_arpeggio_setting("Положение"), Arpeggios.POSITION_NAMES, _select_arpeggio_position)
+	_arpeggio_movements = _arpeggio_choices(_arpeggio_setting("Движение"), Arpeggios.MOVEMENT_NAMES, _select_arpeggio_movement)
+	_arpeggio_chord_modes = _arpeggio_choices(_arpeggio_setting("Смена аккордов"), Arpeggios.CHORD_MODES, _select_arpeggio_mode)
+	_arpeggio_positions[Arpeggios.Position.ALL].size_flags_stretch_ratio = 0.62
+	for index in [Arpeggios.Movement.UP, Arpeggios.Movement.DOWN]:
+		_arpeggio_movements[index].size_flags_stretch_ratio = 0.76
+
+
+func _arpeggio_setting(caption: String) -> VBoxContainer:
+	var section := _section(_arpeggio_section, caption)
+	section.add_theme_constant_override("separation", 8)
+	return section
+
+
+static func _arpeggio_choices(section: Container, captions: Array, action: Callable) -> Array[Button]:
+	var choices: Array[Button] = []
+	var row := _choice_row(section)
+	var group := ButtonGroup.new()
+	for caption: String in captions:
+		var button := _melodic_chip(row, caption, group, 24)
+		button.custom_minimum_size.y = 74
+		button.pressed.connect(action.bind(choices.size()))
+		choices.append(button)
+	return choices
 
 
 func _build_melodic_reading_settings(page: VBoxContainer) -> void:
@@ -771,6 +837,7 @@ func close_settings() -> bool:
 		return false
 	_melodic_key_toggle.button_pressed = false
 	_melodic_expand.button_pressed = false
+	_arpeggio_toggle.button_pressed = false
 	_set_settings_visible(false)
 	return true
 
@@ -794,6 +861,8 @@ func _select_naming(letters: bool) -> void:
 
 
 func _select_exercise(kind: Exercises.Kind) -> void:
+	if kind != Exercises.Kind.ARPEGGIO:
+		_arpeggio_toggle.button_pressed = false
 	if kind != Exercises.Kind.PHRASE:
 		_melodic_key_toggle.button_pressed = false
 		_melodic_expand.button_pressed = false
@@ -803,6 +872,48 @@ func _select_exercise(kind: Exercises.Kind) -> void:
 		_scroll.ensure_control_visible.call_deferred(_key_training_buttons[preferences.melody_key_training])
 	elif kind == Exercises.Kind.PHRASE:
 		_reveal_melodic_control(_clef_buttons[0])
+	elif kind == Exercises.Kind.ARPEGGIO:
+		_reveal_arpeggio_control(_clef_buttons[0])
+
+
+func _reveal_arpeggio_control(control: Control) -> void:
+	await get_tree().process_frame
+	if control.is_visible_in_tree() and preferences.melody_kind == Exercises.Kind.ARPEGGIO:
+		_scroll.ensure_control_visible(control)
+
+
+func _toggle_arpeggio_picker(expanded: bool) -> void:
+	_arpeggio_picker.visible = expanded
+	_arpeggio_arrow.text = "▴" if expanded else "▾"
+	if expanded:
+		_reveal_arpeggio_control(_arpeggio_roots[-1])
+
+
+func _select_arpeggio_quality(quality: int) -> void:
+	var chord := Arpeggios.chord_by_symbol(preferences.arpeggios.chord_symbol)
+	preferences.arpeggios.chord_symbol = Arpeggios.chord_by_root(chord.root, quality == 1).symbol
+	_changed()
+
+
+func _select_arpeggio_root(root: int) -> void:
+	var minor := preferences.arpeggios.chord_symbol.ends_with("m")
+	preferences.arpeggios.chord_symbol = Arpeggios.chord_by_root(root, minor).symbol
+	_changed()
+
+
+func _select_arpeggio_position(position: Arpeggios.Position) -> void:
+	preferences.arpeggios.position = position
+	_changed()
+
+
+func _select_arpeggio_movement(movement: Arpeggios.Movement) -> void:
+	preferences.arpeggios.movement = movement
+	_changed()
+
+
+func _select_arpeggio_mode(mode: int) -> void:
+	preferences.arpeggios.mixed_chords = mode == 1
+	_changed()
 
 
 func _reveal_melodic_control(control: Control) -> void:
@@ -904,14 +1015,11 @@ func _select_difficulty(level: Exercises.Difficulty) -> void:
 	_changed()
 
 
-func _select_length(count: int) -> void:
-	preferences.melody_length = count
-	_changed()
-
-
 func _select_clef(clef: Notes.Clef) -> void:
 	if preferences.melody_kind == Exercises.Kind.PHRASE:
 		preferences.melodic_reading.clef = clef
+	elif preferences.melody_kind == Exercises.Kind.ARPEGGIO:
+		preferences.arpeggios.clef = clef
 	else:
 		preferences.melody_clef = clef
 	_changed()
@@ -959,15 +1067,37 @@ func _refresh() -> void:
 	for index in range(_exercise_buttons.size()):
 		_set_card_selected(_exercise_buttons[index], index == preferences.melody_kind)
 	_select_one(_difficulty_buttons, preferences.melody_difficulty)
-	_difficulty_section.visible = preferences.melody_kind in [Exercises.Kind.ARPEGGIO, Exercises.Kind.INTERVAL]
-	_length_section.visible = preferences.melody_kind == Exercises.Kind.ARPEGGIO
-	_select_one(_length_buttons, Exercises.LENGTHS.find(preferences.melody_length))
+	_difficulty_section.visible = preferences.melody_kind == Exercises.Kind.INTERVAL
+	_arpeggio_section.visible = preferences.melody_kind == Exercises.Kind.ARPEGGIO
 	_melodic_section.visible = preferences.melody_kind == Exercises.Kind.PHRASE
-	_select_one(_clef_buttons, preferences.melodic_reading.clef if _melodic_section.visible else preferences.melody_clef)
+	var clef := preferences.melody_clef
+	if _arpeggio_section.visible:
+		clef = preferences.arpeggios.clef
+		_refresh_arpeggios()
+	elif _melodic_section.visible:
+		clef = preferences.melodic_reading.clef
+	_select_one(_clef_buttons, clef)
 	_melodic_status.hide()
 	if _melodic_section.visible and preferences.mode == Settings.Mode.MELODIES:
 		_refresh_melodic_reading()
 	_refresh_key_training()
+
+
+func _refresh_arpeggios() -> void:
+	var config := preferences.arpeggios
+	var chord := Arpeggios.chord_by_symbol(config.chord_symbol)
+	var minor := chord.symbol.ends_with("m")
+	_arpeggio_chord_name.text = Arpeggios.chord_name(chord)
+	_arpeggio_notes.text = Arpeggios.note_names(chord)
+	_arpeggio_toggle.accessibility_name = _arpeggio_chord_name.text
+	_arpeggio_toggle.accessibility_description = _arpeggio_notes.text
+	for pitch in range(_arpeggio_roots.size()):
+		_arpeggio_roots[pitch].text = Arpeggios.root_name(Arpeggios.chord_by_root(pitch, minor))
+	_select_one(_arpeggio_roots, chord.root)
+	_select_one(_arpeggio_quality, int(minor))
+	_select_one(_arpeggio_positions, config.position)
+	_select_one(_arpeggio_movements, config.movement)
+	_select_one(_arpeggio_chord_modes, int(config.mixed_chords))
 
 
 func _refresh_melodic_reading() -> void:

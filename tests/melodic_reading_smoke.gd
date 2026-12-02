@@ -58,7 +58,7 @@ func _check_workflow(path: String) -> void:
 	await _activate(_menu._mode_buttons[Settings.Mode.MELODIES])
 	await _activate(_menu._exercise_buttons[Exercises.Kind.PHRASE])
 	var config: Reading.Configuration = _app.preferences.melodic_reading
-	expect(not _menu._difficulty_section.is_visible_in_tree() and not _menu._length_section.is_visible_in_tree()
+	expect(not _menu._difficulty_section.is_visible_in_tree() and not _menu._arpeggio_section.is_visible_in_tree()
 		and _menu._melodic_section.is_visible_in_tree() and _menu._melodic_key_toggle.is_visible_in_tree()
 		and not _menu._melodic_details.is_visible_in_tree() and not _menu._melodic_key_options.is_visible_in_tree(),
 		"profile and key are visible while both disclosures begin collapsed")

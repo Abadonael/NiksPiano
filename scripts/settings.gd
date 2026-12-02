@@ -3,6 +3,7 @@ extends RefCounted
 const Notes := preload("res://scripts/notes.gd")
 const Chords := preload("res://scripts/chords.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
+const Arpeggios := preload("res://scripts/arpeggios.gd")
 const MelodicReading := preload("res://scripts/melodic_reading.gd")
 const KeyTraining := preload("res://scripts/key_signature_training.gd")
 const KeyReading := preload("res://scripts/key_signature_reading.gd")
@@ -13,6 +14,7 @@ enum Mode { STAFF, NAMES, CHORDS, FREE_PIANO, MELODIES, CIRCLE, HARMONY_LAB }
 const STAFF_VERSION := 2
 const MELODIC_READING_VERSION := 1
 const MELODIC_READING_SECTION := "melodic_reading"
+const ARPEGGIO_SECTION := "arpeggios"
 const DEFAULT_STAFF_OCTAVES := 1 << 4
 const DEFAULT_STAFF_CLEFS := 1 << Notes.Clef.TREBLE
 const LEGACY_OCTAVES := [4, 5, 2, 3]
@@ -37,6 +39,7 @@ var melody_order_limit := 3
 var melody_major_signature := 0
 var melody_key_reading := KeyReading.Approach.REINFORCEMENT
 var melodic_reading := MelodicReading.Configuration.new()
+var arpeggios := Arpeggios.Configuration.new()
 var circle_sector := 0
 var circle_flats := false
 var circle_minor := false
@@ -96,6 +99,7 @@ func load_settings() -> void:
 	melody_key_reading = (key_reading as KeyReading.Approach if key_reading is int and key_reading in KeyReading.Approach.values()
 		else KeyReading.Approach.REINFORCEMENT)
 	_load_melodic_reading(config)
+	_load_arpeggios(config)
 	var sector: Variant = config.get_value("circle", "sector", 0)
 	var flats: Variant = config.get_value("circle", "prefer_flats", false)
 	var minor: Variant = config.get_value("circle", "minor", false)
@@ -104,6 +108,21 @@ func load_settings() -> void:
 	circle_minor = minor if minor is bool else false
 	var by_measure: Variant = config.get_value("harmony", "by_measure", true)
 	harmony_by_measure = by_measure if by_measure is bool else true
+
+
+func _load_arpeggios(config: ConfigFile) -> void:
+	var symbol: Variant = config.get_value(ARPEGGIO_SECTION, "chord", "C")
+	var position: Variant = config.get_value(ARPEGGIO_SECTION, "position", Arpeggios.Position.ROOT)
+	var movement: Variant = config.get_value(ARPEGGIO_SECTION, "movement", Arpeggios.Movement.UP_DOWN)
+	var mixed: Variant = config.get_value(ARPEGGIO_SECTION, "mixed_chords", false)
+	var clef: Variant = config.get_value(ARPEGGIO_SECTION, "clef", melody_clef)
+	arpeggios.chord_symbol = symbol if symbol is String and Arpeggios.chord_by_symbol(symbol) != null else "C"
+	arpeggios.position = (position as Arpeggios.Position if position is int and position in Arpeggios.Position.values()
+		else Arpeggios.Position.ROOT)
+	arpeggios.movement = (movement as Arpeggios.Movement if movement is int and movement in Arpeggios.Movement.values()
+		else Arpeggios.Movement.UP_DOWN)
+	arpeggios.mixed_chords = mixed if mixed is bool else false
+	arpeggios.clef = clef as Notes.Clef if clef is int and clef in Notes.Clef.values() else melody_clef
 
 
 func _load_melodic_reading(config: ConfigFile) -> void:
@@ -281,6 +300,11 @@ func save() -> void:
 	config.set_value("melodies", "order_limit", melody_order_limit)
 	config.set_value("melodies", "major_signature", melody_major_signature)
 	config.set_value("melodies", "key_reading", melody_key_reading)
+	config.set_value(ARPEGGIO_SECTION, "chord", arpeggios.chord_symbol)
+	config.set_value(ARPEGGIO_SECTION, "position", arpeggios.position)
+	config.set_value(ARPEGGIO_SECTION, "movement", arpeggios.movement)
+	config.set_value(ARPEGGIO_SECTION, "mixed_chords", arpeggios.mixed_chords)
+	config.set_value(ARPEGGIO_SECTION, "clef", arpeggios.clef)
 	var reading_section := MELODIC_READING_SECTION
 	if config.get_value(reading_section, "version", 0) in [0, MELODIC_READING_VERSION]:
 		config.set_value(reading_section, "version", MELODIC_READING_VERSION)

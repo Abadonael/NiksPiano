@@ -12,7 +12,6 @@ const Theory := preload("res://tests/melody_theory.gd")
 const CAPTURES := "res://builds/screenshots/0.7.2-regression/melodies"
 const RESOLUTIONS := [Vector2i(720, 405), Vector2i(900, 405), Vector2i(1280, 800), Vector2i(1600, 1000)]
 const LEVEL_NAMES := ["beginner", "intermediate", "advanced"]
-const KIND_NAMES := ["Arpeggio", "Musical phrase", "Harmonic interval"]
 const WHITE_PITCHES := Chords.WHITE_PITCHES
 const BLACK_PITCHES := Chords.BLACK_PITCHES
 const BOUNDARIES := [1, 2, 4, 5, 6]
@@ -47,11 +46,10 @@ func run(suite: SceneTree, settings_path: String, screenshots: bool) -> void:
 		"Melodies starts in landscape")
 	var phrase := _game._progress.exercise
 	_expect(phrase.study == Exercises.Study.MELODIC_READING and phrase.clef == Notes.Clef.BASS
-		and phrase.notes.size() in [8, 12, 16] and _game._symbol.text.is_empty(),
+		and phrase.notes.size() in [8, 12, 16] and not _game._arpeggio_heading.visible,
 		"reading starts a complete melody in the selected bass clef")
 	await _check_progress()
 	await _check_held_interval()
-	_check_pagination()
 	if screenshots:
 		await _check_landscape()
 	suite.click(_game._menu.get_global_rect().get_center())
@@ -77,40 +75,40 @@ func _check_menu(menu: Control, settings_path: String) -> void:
 	await _suite.scroll_menu_to(menu._exercise_buttons[0])
 	var exercises: Array[Button] = menu._exercise_buttons
 	var levels: Array[Button] = menu._difficulty_buttons
-	var lengths: Array[Button] = menu._length_buttons
 	var clefs: Array[Button] = menu._clef_buttons
-	_expect(exercises[0].button_pressed and levels[0].button_pressed and lengths[0].button_pressed
-		and clefs[0].button_pressed, "Melodies defaults to beginner four-note treble arpeggios")
-	for row: Button in exercises + levels + lengths + clefs:
+	_expect(exercises[0].button_pressed and menu._arpeggio_section.visible and not menu._difficulty_section.visible
+		and clefs[0].button_pressed, "Melodies defaults to the dedicated treble Arpeggio settings")
+	for row: Button in exercises + clefs:
 		_expect(row.visible and menu._scroll.get_global_rect().end.y < menu._start.get_global_rect().position.y
 			and row.get_global_rect().end.x <= menu.size.x, "Melodies options fit above Start")
-	for group: Array in [levels, lengths, clefs]:
+	await _suite.scroll_menu_to(exercises[Exercises.Kind.INTERVAL])
+	_suite.tap(exercises[Exercises.Kind.INTERVAL].get_global_rect().get_center())
+	_expect(not menu._arpeggio_section.visible and menu._difficulty_section.visible and clefs[0].is_visible_in_tree(),
+		"intervals offer difficulty and clef")
+	await _suite.scroll_menu_to(levels[0])
+	for group: Array in [levels, clefs]:
 		for index in range(group.size() - 1):
 			_expect(group[index].get_rect().end.x < group[index + 1].position.x, "choices do not overlap")
 		for row: Button in group:
 			await _suite.scroll_menu_to(row)
 			_suite.tap(row.get_global_rect().get_center())
 			_suite._check_radio_group(group, row)
-	await _suite.scroll_menu_to(exercises[2])
-	_suite.tap(exercises[2].get_global_rect().get_center())
-	_expect(not menu._length_section.visible and lengths.all(func(row: Button) -> bool: return not row.is_visible_in_tree())
-		and clefs[1].is_visible_in_tree(), "only length is hidden for intervals")
 	var loaded := Settings.new(settings_path)
 	loaded.load_settings()
 	_expect(loaded.mode == Settings.Mode.MELODIES and loaded.melody_kind == Exercises.Kind.INTERVAL
-		and loaded.melody_difficulty == Exercises.Difficulty.ADVANCED and loaded.melody_length == 24
-		and loaded.melody_clef == Notes.Clef.BASS, "all four exercise options persist independently")
-	await _suite.scroll_menu_to(exercises[1])
-	_suite.tap(exercises[1].get_global_rect().get_center())
-	_expect(lengths[4].visible and lengths[4].button_pressed, "stored length returns when switching exercise type")
+		and loaded.melody_difficulty == Exercises.Difficulty.ADVANCED and loaded.melody_clef == Notes.Clef.BASS,
+		"interval settings persist")
+	await _suite.scroll_menu_to(exercises[Exercises.Kind.ARPEGGIO])
+	_suite.tap(exercises[Exercises.Kind.ARPEGGIO].get_global_rect().get_center())
+	_expect(clefs[0].button_pressed, "interval clef choice does not modify the Arpeggio clef")
 	await _suite.scroll_menu_to(exercises[Exercises.Kind.PHRASE])
 	_suite.tap(exercises[Exercises.Kind.PHRASE].get_global_rect().get_center())
 	await _suite.scroll_menu_to(menu._melodic_profile_buttons[Reading.Profile.COMPLEX])
 	_suite.tap(menu._melodic_profile_buttons[Reading.Profile.COMPLEX].get_global_rect().get_center())
 	await _suite.scroll_menu_to(clefs[Notes.Clef.BASS])
 	_suite.tap(clefs[Notes.Clef.BASS].get_global_rect().get_center())
-	_expect(not menu._length_section.visible and not menu._difficulty_section.visible,
-		"reading uses its own profile in place of legacy note count and difficulty")
+	_expect(not menu._arpeggio_section.visible and not menu._difficulty_section.visible,
+		"reading uses its own profile controls")
 	var config := ConfigFile.new()
 	config.load(settings_path)
 	config.erase_section_key("melodies", "length")
@@ -234,31 +232,8 @@ func _check_held_interval() -> void:
 		"interval rotates automatically and hides the next name")
 
 
-func _check_pagination() -> void:
-	var exercise := _arpeggio(Exercises.Difficulty.BEGINNER, 24, Notes.Clef.TREBLE, "C")
-	_game._show_exercise(exercise)
-	var page := _game._staff.visible_measures()
-	var first_page := page
-	_expect(page.x == 0 and page.y < exercise.measures.size(), "long exercise starts with whole measures on the first page")
-	var audio_enabled := _game.audio.enabled
-	_game.audio.set_enabled(false)
-	for index in range(exercise.notes.size()):
-		var measure := index >> 2
-		_expect(measure >= page.x and measure < page.y, "the current attack is on the visible page")
-		_suite.tap(_key_point(exercise.notes[index].midi))
-		page = _game._staff.visible_measures()
-	_expect(page.x > first_page.x and page.y == exercise.measures.size() and _game._progress.completed == 24,
-		"all 24 attacks advance through the final page without an interruption")
-	_game._success.stop()
-	_game.audio.set_enabled(audio_enabled)
-
-
 func _check_landscape() -> void:
 	var samples := {
-		"beginner-24-arpeggio": _arpeggio(0, 24, Notes.Clef.TREBLE, "C"),
-		"beginner-arpeggio": _arpeggio(0, 16, Notes.Clef.TREBLE, "C"),
-		"advanced-arpeggio": _arpeggio(2, 16, Notes.Clef.TREBLE, "F#"),
-		"bass-clef-arpeggio": _arpeggio(1, 12, Notes.Clef.BASS, "C"),
 		"treble-harmonic-interval": _interval(1, Notes.Clef.TREBLE, 1),
 		"bass-harmonic-interval": _interval(2, Notes.Clef.BASS, 2),
 	}
@@ -275,17 +250,6 @@ func _check_landscape() -> void:
 			var space := _game._staff.staff_space() * _root.get_final_transform().x.length()
 			_expect(space >= 11.0, "readable staff spacing for %s at %s" % [label, resolution])
 			await _capture(label)
-			if label == "beginner-24-arpeggio":
-				# Show the last bar and verify its repeat clef/key context and final double bar.
-				_game._staff.show_progress(exercise.attack_count - 1)
-				var page := _game._staff.visible_measures()
-				_expect(page.x > 0 and page.y == exercise.measures.size(), "long exercise ends on the final page")
-				await _capture(label + "-last-page")
-			if label == "beginner-24-arpeggio" and resolution == RESOLUTIONS[0]:
-				_game._staff.show_progress(8)
-				await _capture("quarter-rest-and-eighths")
-				_game._staff.show_progress(16)
-				await _capture("half-rest-and-eighths")
 		if resolution == RESOLUTIONS[0]:
 			var interval: Exercises.Exercise = samples["bass-harmonic-interval"]
 			_game._show_exercise(interval)
@@ -311,11 +275,9 @@ func _export_samples(captures: Dictionary) -> void:
 	var generator := Exercises.new()
 	for clef: Notes.Clef in Notes.Clef.values():
 		for level: Exercises.Difficulty in Exercises.Difficulty.values():
-			for kind: Exercises.Kind in [Exercises.Kind.ARPEGGIO, Exercises.Kind.INTERVAL]:
-				var length: int = [16, 12, 4][level]
-				var exercise := generator.next(kind, level, length, clef)
-				var title := "%s %s %s" % ["Treble" if clef == Notes.Clef.TREBLE else "Bass", LEVEL_NAMES[level], KIND_NAMES[kind].to_lower()]
-				_write_example(file, title, exercise)
+			var exercise := generator.next(Exercises.Kind.INTERVAL, level, Exercises.DEFAULT_LENGTH, clef)
+			var title := "%s %s harmonic interval" % ["Treble" if clef == Notes.Clef.TREBLE else "Bass", LEVEL_NAMES[level]]
+			_write_example(file, title, exercise)
 
 
 func _write_example(file: FileAccess, title: String, exercise: Exercises.Exercise) -> void:
@@ -347,12 +309,6 @@ func _write_example(file: FileAccess, title: String, exercise: Exercises.Exercis
 			events.append("%s %s" % [text, {1: "⅛", 2: "¼", 4: "½", 8: "whole"}[event.duration]])
 		measures.append(" · ".join(events))
 	file.store_string("**Measures** %s\n\n**MIDI** %s\n\n" % [" | ".join(measures), " ".join(midi)])
-
-
-static func _arpeggio(level: Exercises.Difficulty, length: int, clef: Notes.Clef, symbol: String) -> Exercises.Exercise:
-	var exercise := Exercises.Exercise.new(Exercises.Kind.ARPEGGIO, level, length, clef)
-	Exercises._make_arpeggio(exercise, Chords.Triad.new(symbol, Chords._root_pitch(symbol)))
-	return exercise
 
 
 static func _interval(level: Exercises.Difficulty, clef: Notes.Clef, pattern: int) -> Exercises.Exercise:
@@ -418,8 +374,6 @@ func _capture(label: String) -> void:
 		_expect(clear, "notation remains inside its panel in " + label)
 		if label != "bass-interval-answer":
 			_expect(_has_active_ink(image, box), "active notehead renders in " + label)
-		if label in ["quarter-rest-and-eighths", "half-rest-and-eighths"]:
-			_expect(_has_rest_ink(image, box), "rest glyph renders separately from the staff in " + label)
 
 
 static func _has_active_ink(image: Image, box: Rect2i) -> bool:
@@ -427,24 +381,6 @@ static func _has_active_ink(image: Image, box: Rect2i) -> bool:
 		for x in range(box.position.x, box.end.x, 3):
 			var pixel := image.get_pixel(x, y)
 			if pixel.r > 0.80 and pixel.g > 0.60 and pixel.b < 0.65:
-				return true
-	return false
-
-
-func _has_rest_ink(image: Image, box: Rect2i) -> bool:
-	var staff := _game._staff
-	var scale := _root.get_final_transform().x.length()
-	var space := staff.staff_space() * scale
-	var page := staff.visible_measures()
-	var width := (staff._header_width() + (page.y - page.x) * staff._bar_width()) * space
-	var right := box.get_center().x + width * 0.5
-	var bottom := box.position.y + (staff.size.y * scale + (staff._rise - staff._drop) * space) * 0.5
-	for y in range(ceili(bottom - 3.4 * space), floori(bottom - 0.6 * space)):
-		var lines := (bottom - y) / space
-		if absf(lines - roundf(lines)) * space < 2.0:
-			continue
-		for x in range(ceili(right - 3.2 * space), floori(right - 0.9 * space)):
-			if image.get_pixel(x, y).r > 0.75:
 				return true
 	return false
 

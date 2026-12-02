@@ -4,6 +4,7 @@ const Exercises := preload("res://scripts/melody_exercises.gd")
 const TARGET_INK := Color("#ffd480")
 const VERTICAL_PAD := 0.48
 const BAR_SPACE := 19.4
+const ARPEGGIO_BAR_SPACE := 16.7
 const INTERVAL_SPACE := 8.2
 const SCALE_BAR_SPACE := 12.4
 const ANSWER_HEIGHT := 32.0
@@ -76,6 +77,8 @@ func _header_width() -> float:
 
 
 func _bar_width() -> float:
+	if _exercise.kind == Exercises.Kind.ARPEGGIO:
+		return ARPEGGIO_BAR_SPACE
 	if _exercise.study in [Exercises.Study.SCALE, Exercises.Study.KEY_READING]:
 		return SCALE_BAR_SPACE
 	if _exercise.study == Exercises.Study.TRIAD:
@@ -90,7 +93,8 @@ func _notation_height() -> float:
 func staff_space() -> float:
 	if _exercise == null:
 		return 0.0
-	var fit_both_bars := _exercise.study in [Exercises.Study.SCALE, Exercises.Study.SIGN_ORDER, Exercises.Study.KEY_READING]
+	var fit_both_bars := (_exercise.kind == Exercises.Kind.ARPEGGIO
+		or _exercise.study in [Exercises.Study.SCALE, Exercises.Study.SIGN_ORDER, Exercises.Study.KEY_READING])
 	var bars := _exercise.measures.size() if fit_both_bars else 1
 	return maxf(0.0, minf(_notation_height() / (_rise + _drop + 2.0 * VERTICAL_PAD),
 		(size.x - 4.0) / (_header_width() + _bar_width() * bars)))

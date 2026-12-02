@@ -3,6 +3,7 @@ extends SceneTree
 const Main := preload("res://main.tscn")
 const Settings := preload("res://scripts/settings.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
+const Arpeggios := preload("res://scripts/arpeggios.gd")
 const MelodicReading := preload("res://scripts/melodic_reading.gd")
 const Notes := preload("res://scripts/notes.gd")
 const Chords := preload("res://scripts/chords.gd")
@@ -114,7 +115,7 @@ func _check_melodies() -> void:
 	for kind: Exercises.Kind in [Exercises.Kind.ARPEGGIO, Exercises.Kind.PHRASE, Exercises.Kind.INTERVAL]:
 		await _activate(_menu._exercise_buttons[kind])
 		_check(_menu._exercise_buttons[kind].accessibility_name == titles[kind]
-			and _menu._length_section.is_visible_in_tree() == (kind == Exercises.Kind.ARPEGGIO), "conditional length for " + titles[kind])
+			and _menu._arpeggio_section.is_visible_in_tree() == (kind == Exercises.Kind.ARPEGGIO), "conditional options for " + titles[kind])
 		for button: Button in _menu._exercise_buttons + _menu._difficulty_buttons + _menu._clef_buttons:
 			_check_control_width(button, _menu._scroll.get_global_rect())
 			_check_text(button)
@@ -123,17 +124,20 @@ func _check_melodies() -> void:
 				"reading profiles replace legacy difficulty and note count")
 			await _activate(_menu._melodic_profile_buttons[MelodicReading.Profile.COMPLEX])
 			_check(_app.preferences.melodic_reading.profile == MelodicReading.Profile.COMPLEX, "chooses a reading profile")
-		else:
+		elif kind == Exercises.Kind.INTERVAL:
 			for level: Exercises.Difficulty in Exercises.Difficulty.values():
 				await _activate(_menu._difficulty_buttons[level])
 				_check(_app.preferences.melody_difficulty == level, "chooses difficulty")
 		if kind == Exercises.Kind.ARPEGGIO:
-			for index in range(Exercises.LENGTHS.size()):
-				await _activate(_menu._length_buttons[index])
-				_check(_app.preferences.melody_length == Exercises.LENGTHS[index], "chooses length independently")
+			await _activate(_menu._arpeggio_positions[Arpeggios.Position.FIRST])
+			_check(_app.preferences.arpeggios.position == Arpeggios.Position.FIRST, "chooses inversion independently")
 		for clef: Notes.Clef in Notes.Clef.values():
 			await _activate(_menu._clef_buttons[clef])
-			var selected: Notes.Clef = _app.preferences.melodic_reading.clef if kind == Exercises.Kind.PHRASE else _app.preferences.melody_clef
+			var selected: Notes.Clef = _app.preferences.melody_clef
+			if kind == Exercises.Kind.PHRASE:
+				selected = _app.preferences.melodic_reading.clef
+			elif kind == Exercises.Kind.ARPEGGIO:
+				selected = _app.preferences.arpeggios.clef
 			_check(selected == clef, "chooses clef")
 		_menu._scroll.scroll_vertical = 0
 		await _settle()
@@ -149,11 +153,13 @@ func _check_melodies() -> void:
 			if kind == Exercises.Kind.PHRASE:
 				_check(exercise.study == Exercises.Study.MELODIC_READING and exercise.attack_count in [8, 12, 16],
 					"reading starts a complete phrase of an authored length")
-			else:
+			elif kind == Exercises.Kind.INTERVAL:
 				_check(exercise.difficulty == Exercises.Difficulty.ADVANCED, "legacy difficulty still applies")
-				_check(kind == Exercises.Kind.INTERVAL or exercise.notes.size() == 24, "arpeggio receives the selected note count")
-			_check(game._piano.get_global_rect() == piano_rect, "First Phrases and legacy exercises use identical key geometry")
+			_check(game._piano.get_global_rect() == piano_rect, "Melodies exercises use identical key geometry")
 			if kind == Exercises.Kind.ARPEGGIO:
+				var figure := exercise as Arpeggios.Figure
+				_check(figure != null and figure.position == Arpeggios.Position.FIRST and figure.attack_count == 7,
+					"arpeggio uses the selected inversion and default movement")
 				_press_first_melody_note(game, exercise)
 				_check(game._progress.completed == 1, "arpeggio accepts the first written MIDI pitch")
 		_system_back()
@@ -164,9 +170,9 @@ func _check_melodies() -> void:
 		_check(root.size == _size, "melody Back restores portrait")
 	var saved := Settings.new(_settings_path)
 	saved.load_settings()
-	_check(saved.melody_kind == Exercises.Kind.INTERVAL and saved.melody_length == 24
+	_check(saved.melody_kind == Exercises.Kind.INTERVAL and saved.arpeggios.position == Arpeggios.Position.FIRST
 		and saved.melody_clef == Notes.Clef.BASS and saved.melody_difficulty == Exercises.Difficulty.ADVANCED,
-		"reload retains all four melody preferences including hidden length")
+		"reload retains both arpeggio and interval preferences")
 	_click(_menu._back)
 	await _settle()
 	await _open_mode(Settings.Mode.MELODIES)
@@ -180,7 +186,7 @@ func _check_first_phrases() -> Rect2:
 	await _activate(first)
 	_check(first.get_index() == 0 and first.accessibility_name == "Первые фразы",
 		"First Phrases stays first among the five exercise choices")
-	_check(not _menu._difficulty_section.is_visible_in_tree() and not _menu._length_section.is_visible_in_tree()
+	_check(not _menu._difficulty_section.is_visible_in_tree() and not _menu._arpeggio_section.is_visible_in_tree()
 		and _menu._clef_buttons[0].is_visible_in_tree() and not _menu._start.disabled,
 		"First Phrases offers clef and Start without difficulty or note count")
 	for button: Button in _menu._exercise_buttons:

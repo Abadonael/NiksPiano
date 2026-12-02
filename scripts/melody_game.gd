@@ -7,6 +7,7 @@ const HeaderButton := preload("res://scripts/header_button.gd")
 const Notes := preload("res://scripts/notes.gd")
 const PianoAudio := preload("res://scripts/piano_audio.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
+const Arpeggios := preload("res://scripts/arpeggios.gd")
 const MelodicReading := preload("res://scripts/melodic_reading.gd")
 const KeyTraining := preload("res://scripts/key_signature_training.gd")
 const KeyReading := preload("res://scripts/key_signature_reading.gd")
@@ -25,11 +26,16 @@ var _kind: Exercises.Kind
 var _difficulty: Exercises.Difficulty
 var _length: int
 var _clef: Notes.Clef
+var _arpeggios: Arpeggios
 var _key_training: KeyTraining
 var _melodic_reading: MelodicReading
 var _menu: Button
 var _sound: HeaderButton
-var _symbol: Label
+var _arpeggio_heading: VBoxContainer
+var _arpeggio_title: Label
+var _arpeggio_notes: Label
+var _arpeggio_detail: Label
+var _arpeggio_movement: Label
 var _interval_answer: Label
 var _signature_prompt: Label
 var _staff: MelodyStaff
@@ -44,10 +50,16 @@ func _ready() -> void:
 	_sound = HeaderButton.new()
 	_sound.audio = audio
 	add_child(_sound)
-	_symbol = Finish.label("", 32)
-	_symbol.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_symbol.mouse_filter = MOUSE_FILTER_IGNORE
-	add_child(_symbol)
+	_arpeggio_heading = VBoxContainer.new()
+	_arpeggio_heading.name = "ArpeggioHeading"
+	_arpeggio_heading.mouse_filter = MOUSE_FILTER_IGNORE
+	_arpeggio_heading.add_theme_constant_override("separation", 0)
+	add_child(_arpeggio_heading)
+	_arpeggio_heading.hide()
+	_arpeggio_title = _arpeggio_label(34, Finish.WHITE, 0.4)
+	_arpeggio_notes = _arpeggio_label(29, Finish.WHITE)
+	_arpeggio_detail = _arpeggio_label(25, Finish.WHITE.darkened(0.21))
+	_arpeggio_movement = _arpeggio_label(25, Finish.WHITE.darkened(0.21))
 	_signature_prompt = Finish.label("", SIGNATURE_TITLE_SIZE)
 	_signature_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_signature_prompt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -76,7 +88,17 @@ func _ready() -> void:
 	_layout()
 
 
+func _arpeggio_label(points: int, color: Color, weight := 0.0) -> Label:
+	var label := Finish.label("", points, color, weight)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	label.mouse_filter = MOUSE_FILTER_IGNORE
+	_arpeggio_heading.add_child(label)
+	return label
+
+
 func start(kind: Exercises.Kind, difficulty: Exercises.Difficulty, length: int, clef: Notes.Clef) -> void:
+	_arpeggios = null
 	_key_training = null
 	_melodic_reading = null
 	_kind = kind
@@ -87,10 +109,19 @@ func start(kind: Exercises.Kind, difficulty: Exercises.Difficulty, length: int, 
 	_next_exercise()
 
 
+func start_arpeggios(config: Arpeggios.Configuration) -> void:
+	_key_training = null
+	_melodic_reading = null
+	_arpeggios = Arpeggios.new(config)
+	_success.stop()
+	_next_exercise()
+
+
 func start_melodic_reading(config: MelodicReading.Configuration) -> bool:
 	var reading := MelodicReading.new(config)
 	if not reading.can_start():
 		return false
+	_arpeggios = null
 	_key_training = null
 	_melodic_reading = reading
 	_success.stop()
@@ -100,6 +131,7 @@ func start_melodic_reading(config: MelodicReading.Configuration) -> bool:
 
 func start_key_signatures(clef: Notes.Clef, mode: KeyTraining.Mode, order_limit: int, major_signature: int,
 		approach := KeyReading.Approach.REINFORCEMENT) -> void:
+	_arpeggios = null
 	_melodic_reading = null
 	_key_training = KeyTraining.new(clef, mode, order_limit, major_signature, approach)
 	_success.stop()
@@ -108,13 +140,16 @@ func start_key_signatures(clef: Notes.Clef, mode: KeyTraining.Mode, order_limit:
 
 func stop() -> void:
 	_success.stop()
+	_arpeggios = null
 	_key_training = null
 	_melodic_reading = null
 	_show_exercise(null)
 
 
 func _next_exercise() -> void:
-	if _melodic_reading != null:
+	if _arpeggios != null:
+		_show_exercise(_arpeggios.next())
+	elif _melodic_reading != null:
 		_show_exercise(_melodic_reading.next())
 	elif _key_training != null:
 		_show_exercise(_key_training.next())
@@ -125,7 +160,18 @@ func _next_exercise() -> void:
 func _show_exercise(exercise: Exercises.Exercise) -> void:
 	_progress.reset(exercise)
 	_staff.show_phrase(exercise)
-	_symbol.text = exercise.chord_symbol if exercise != null else ""
+	var figure := exercise as Arpeggios.Figure
+	_arpeggio_heading.visible = figure != null
+	if figure != null:
+		_arpeggio_title.text = Arpeggios.chord_name(figure.chord)
+		_arpeggio_notes.text = Arpeggios.note_names(figure.chord)
+		_arpeggio_detail.text = Arpeggios.POSITION_NAMES[figure.position]
+		_arpeggio_movement.text = Arpeggios.MOVEMENT_NAMES[figure.movement]
+		_arpeggio_movement.visible = figure.position != Arpeggios.Position.ROOT
+		if _arpeggio_movement.visible:
+			_arpeggio_detail.text += " · " + Arpeggios.note_names(figure.chord, figure.position)
+		else:
+			_arpeggio_detail.text += " · " + _arpeggio_movement.text
 	_interval_answer.text = ""
 	_signature_prompt.hide()
 	if exercise != null and (exercise.kind == Exercises.Kind.KEY_SIGNATURES or exercise.study == Exercises.Study.MELODIC_READING):
@@ -178,8 +224,6 @@ func _layout() -> void:
 	_menu.size = Vector2.ONE * target
 	_sound.set_metrics(target, target * 0.78)
 	_sound.position = Vector2(bounds.end.x - side - target, _menu.position.y)
-	_symbol.position = _menu.position + Vector2(0.0, target + 3.0)
-	_symbol.size = Vector2(target, 40.0)
 	var score_width := maxf(0.0, bounds.size.x - rail * 2.0)
 	if _signature_prompt.visible and not _signature_prompt.text.is_empty():
 		var title_width := _signature_prompt.get_theme_font("font").get_string_size(_signature_prompt.text,
@@ -191,6 +235,8 @@ func _layout() -> void:
 	_signature_prompt.size = Vector2(score_width, prompt_height)
 	_staff.position = bounds.position + Vector2(rail, prompt_height)
 	_staff.size = Vector2(score_width, upper - prompt_height)
+	if _arpeggio_heading.visible:
+		_layout_arpeggio(bounds, rail, upper, score_width)
 	_staff.queue_redraw()
 	var answer_height := MelodyStaff.ANSWER_HEIGHT
 	_interval_answer.position = _staff.position + Vector2(0.0, upper - answer_height - MelodyStaff.ANSWER_BOTTOM_MARGIN)
@@ -201,3 +247,15 @@ func _layout() -> void:
 		var pixels_per_dp := maxf(1.0, DisplayServer.screen_get_dpi() / 160.0)
 		var pixels_per_unit := get_viewport().get_final_transform().get_scale().x
 		_piano.fit_black_touch_width(BLACK_TOUCH_DP * pixels_per_dp / maxf(0.01, pixels_per_unit))
+
+
+func _layout_arpeggio(bounds: Rect2, rail: float, upper: float, width: float) -> void:
+	var heading_width := minf(520.0, width * 0.41)
+	var gap := 16.0
+	var title_font := _arpeggio_title.get_theme_font("font")
+	var title_width := title_font.get_string_size(_arpeggio_title.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x
+	_arpeggio_title.add_theme_font_size_override("font_size", clampi(floori(34 * heading_width / maxf(1.0, title_width)), 20, 34))
+	_arpeggio_heading.size = Vector2(heading_width, _arpeggio_heading.get_combined_minimum_size().y)
+	_arpeggio_heading.position = bounds.position + Vector2(rail, (upper - _arpeggio_heading.size.y) * 0.5)
+	_staff.position = bounds.position + Vector2(rail + heading_width + gap, 0.0)
+	_staff.size = Vector2(maxf(0.0, width - heading_width - gap), upper)

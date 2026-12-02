@@ -1,7 +1,6 @@
 extends RefCounted
 
 const Chords := preload("res://scripts/chords.gd")
-const ChordBag := preload("res://scripts/chord_bag.gd")
 const Notes := preload("res://scripts/notes.gd")
 const Theory := preload("res://scripts/key_theory.gd")
 
@@ -34,14 +33,6 @@ const FIRST_PHRASE_PATTERNS: Dictionary[String, Array] = {
 const FIRST_PHRASE_RANGE := 5
 const FIRST_PHRASE_LENGTH := 4
 
-const ARPEGGIO_SHAPES := [
-	[[0, 1, 2, 1], [2, 1, 0, 1], [1, 2, 1, 0], [1, 0, 1, 2]],
-	[[0, 1, 2, 3], [3, 2, 1, 2], [1, 2, 3, 1], [2, 3, 1, 0]],
-	[[0, 2, 3, 1], [4, 3, 1, 2], [1, 4, 5, 3], [5, 3, 2, 0]],
-]
-const RHYTHMS := [
-	[2, 2, 2, 2], [1, 1, 2, 4], [2, 1, 1, 2, -2], [4, 2, 1, 1], [1, 1, 1, 1, -4],
-]
 
 # Each pair is written as two diatonic offsets from C and their alterations.
 # The tritone entries deliberately use both identities for the same MIDI pair.
@@ -119,16 +110,8 @@ class Exercise:
 			notes.append_array(pitches)
 
 
-var _chord_bags: Array[ChordBag] = []
 var _pattern_bags: Dictionary[Vector4i, Array] = {}
 var _previous_patterns: Dictionary[Vector4i, int] = {}
-
-
-func _init() -> void:
-	for groups in [1, 2, Chords.ALL_GROUPS]:
-		var bag := ChordBag.new()
-		bag.use_groups(groups)
-		_chord_bags.append(bag)
 
 
 func next(kind: Kind, difficulty: Difficulty, length := DEFAULT_LENGTH, clef := Notes.Clef.TREBLE) -> Exercise:
@@ -138,14 +121,10 @@ func next(kind: Kind, difficulty: Difficulty, length := DEFAULT_LENGTH, clef := 
 		_make_first_phrase(phrase, families[_draw_pattern(phrase, families.size())])
 		assert(is_valid(phrase))
 		return phrase
-	assert(kind in [Kind.ARPEGGIO, Kind.INTERVAL])
+	assert(kind == Kind.INTERVAL)
 	assert(length in LENGTHS)
 	var exercise := Exercise.new(kind, difficulty, length, clef)
-	match kind:
-		Kind.ARPEGGIO:
-			_make_arpeggio(exercise, _chord_bags[difficulty].next())
-		Kind.INTERVAL:
-			_make_interval(exercise, _draw_pattern(exercise, INTERVALS[difficulty].size()))
+	_make_interval(exercise, _draw_pattern(exercise, INTERVALS[difficulty].size()))
 	assert(is_valid(exercise))
 	return exercise
 
@@ -244,13 +223,10 @@ static func is_valid(exercise: Exercise) -> bool:
 		Kind.PHRASE:
 			return _valid_melodic_reading(exercise)
 		Kind.ARPEGGIO:
-			if exercise.key_signature != 0 or exercise.chord_symbol not in allowed_chords(exercise.difficulty):
+			if exercise.key_signature != 0 or exercise.time_signature != TIME_SIGNATURE or attacks not in [4, 7]:
 				return false
-			var chord := Chords.Triad.new(exercise.chord_symbol, Chords._root_pitch(exercise.chord_symbol))
-			var root_letter := Notes.LETTERS.find(exercise.chord_symbol[0])
-			for note in exercise.notes:
-				var tone := chord.pitches.find(note.midi % 12)
-				if tone == -1 or note.letter != (root_letter + tone * 2) % 7:
+			for measure in exercise.measures:
+				if measure.events.any(func(event: Event) -> bool: return event.pitches.is_empty()):
 					return false
 			return true
 		Kind.INTERVAL:
@@ -326,61 +302,6 @@ static func signature_alteration(signature: int, letter: int) -> int:
 
 static func signature_steps(signature: int, clef: Notes.Clef) -> Array[int]:
 	return Theory.signature_steps(signature, clef)
-
-
-static func allowed_chords(difficulty: Difficulty) -> Array:
-	match difficulty:
-		Difficulty.BEGINNER: return Chords.GROUPS[0]
-		Difficulty.INTERMEDIATE: return Chords.GROUPS[1]
-	return Chords.GROUPS[0] + Chords.GROUPS[1] + Chords.GROUPS[2] + Chords.GROUPS[3]
-
-
-static func _make_arpeggio(exercise: Exercise, chord: Chords.Triad) -> void:
-	exercise.chord_symbol = chord.symbol
-	var root_letter := Notes.LETTERS.find(chord.symbol[0])
-	var low := first_midi(exercise.clef)
-	var tones: Array[SpelledNote] = []
-	for midi in range(low, low + KEYBOARD_SIZE):
-		var degree := chord.pitches.find(midi % 12)
-		if degree >= 0:
-			tones.append(SpelledNote.new(midi, (root_letter + 2 * degree) % 7))
-	var variation := randi_range(0, 3)
-	var root_index := 0
-	match exercise.difficulty:
-		Difficulty.BEGINNER:
-			var best := INF
-			for index in range(tones.size() - 2):
-				if tones[index].midi % 12 != chord.root:
-					continue
-				var center := tones[index + 1].staff_step(exercise.clef)
-				if absf(center - 4.0) < best:
-					best = absf(center - 4.0)
-					root_index = index
-		Difficulty.INTERMEDIATE:
-			root_index = randi_range(0, 2)
-	exercise.template_id = "arpeggio-%d-%d" % [exercise.difficulty, variation + 1]
-	for bar in range(exercise.selected_length >> 2):
-		var shape_index := (variation + bar) % 4
-		var shape: Array = ARPEGGIO_SHAPES[exercise.difficulty][shape_index]
-		var pitches: Array[SpelledNote] = []
-		for index: int in shape:
-			pitches.append(tones[root_index + index])
-		_add_bar(exercise, pitches, bar, variation)
-
-
-static func _add_bar(exercise: Exercise, pitches: Array[SpelledNote], index: int, variation: int) -> void:
-	var measure := Measure.new()
-	exercise.measures.append(measure)
-	var rhythm: Array = RHYTHMS[(index + variation) % RHYTHMS.size()]
-	if index == (exercise.selected_length >> 2) - 1:
-		rhythm = RHYTHMS[1]
-	var tone := 0
-	for value: int in rhythm:
-		if value < 0:
-			exercise.add_event(measure, -value, [])
-		else:
-			exercise.add_event(measure, value, [pitches[tone]])
-			tone += 1
 
 
 static func _make_interval(exercise: Exercise, index: int) -> void:

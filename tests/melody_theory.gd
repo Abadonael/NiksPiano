@@ -23,38 +23,30 @@ func run(suite: SceneTree) -> void:
 	var generator := Exercises.new()
 	for clef: Notes.Clef in Notes.Clef.values():
 		for level: Exercises.Difficulty in Exercises.Difficulty.values():
-			for kind: Exercises.Kind in [Exercises.Kind.ARPEGGIO, Exercises.Kind.INTERVAL]:
-				var lengths := [4] if kind == Exercises.Kind.INTERVAL else Exercises.LENGTHS
-				for length: int in lengths:
-					var catalog: Dictionary[String, bool] = {}
-					var shapes: Dictionary[String, bool] = {}
-					var previous: Exercises.Exercise
-					for trial in range(TRIALS):
-						var exercise := generator.next(kind, level, length, clef)
-						if exercise == null:
-							suite.expect(false, "generator must return an exercise")
-							return
-						var sample := "%s, %s, %s, %s, trial %d" % [kind, level, length, clef, trial]
-						suite.expect(exercise.clef == clef and exercise.difficulty == level and exercise.kind == kind,
-							"requested configuration is preserved " + sample)
-						suite.expect(Exercises.is_valid(exercise), "structural validation " + sample)
-						_check_measures(suite, exercise, length, sample)
-						match kind:
-							Exercises.Kind.ARPEGGIO:
-								_check_arpeggio(suite, exercise, sample)
-								catalog[exercise.chord_symbol] = true
-							Exercises.Kind.INTERVAL:
-								_check_interval(suite, exercise, sample)
-								if previous != null:
-									suite.expect(exercise.template_id != previous.template_id, "intervals rotate")
-								catalog[exercise.interval_name] = true
-						shapes[exercise.template_id] = true
-						previous = exercise
-						total += 1
-					var counts := [6, 8, 24] if kind == Exercises.Kind.ARPEGGIO else [4, 9, 5]
-					suite.expect(catalog.size() == counts[level] and shapes.size() >= 3,
-						"every intended chord or interval quality appears at this length and clef")
-	print("Legacy Melodies theory: %d seeded exercises across all difficulties, clefs and applicable lengths." % total)
+			var catalog: Dictionary[String, bool] = {}
+			var patterns: Dictionary[String, bool] = {}
+			var previous: Exercises.Exercise
+			for trial in range(TRIALS):
+				var exercise := generator.next(Exercises.Kind.INTERVAL, level, 4, clef)
+				if exercise == null:
+					suite.expect(false, "generator must return an exercise")
+					return
+				var sample := "interval, %s, %s, trial %d" % [level, clef, trial]
+				suite.expect(exercise.clef == clef and exercise.difficulty == level and exercise.kind == Exercises.Kind.INTERVAL,
+					"requested configuration is preserved " + sample)
+				suite.expect(Exercises.is_valid(exercise), "structural validation " + sample)
+				_check_measures(suite, exercise, 4, sample)
+				_check_interval(suite, exercise, sample)
+				if previous != null:
+					suite.expect(exercise.template_id != previous.template_id, "intervals rotate")
+				catalog[exercise.interval_name] = true
+				patterns[exercise.template_id] = true
+				previous = exercise
+				total += 1
+			var counts := [4, 9, 5]
+			suite.expect(catalog.size() == counts[level] and patterns.size() >= 3,
+				"every intended interval quality appears for the difficulty and clef")
+	print("Harmonic Interval theory: %d seeded exercises across all difficulties and clefs." % total)
 	_check_first_phrases(suite)
 
 
@@ -154,26 +146,6 @@ func _check_measures(suite: SceneTree, exercise: Exercises.Exercise, length: int
 	suite.expect(exercise.time_signature == Vector2i(4, 4) and attacks == (1 if interval else length)
 		and exercise.measures.size() == (1 if interval else length / 4.0)
 		and exercise.notes.size() == (2 if interval else length), "selected length gives total notes and bars " + sample)
-
-
-func _check_arpeggio(suite: SceneTree, exercise: Exercises.Exercise, sample: String) -> void:
-	var chord := Chords.Triad.new(exercise.chord_symbol, Chords._root_pitch(exercise.chord_symbol))
-	var root_letter := Notes.LETTERS.find(chord.symbol[0])
-	var black := 0
-	for pitch in chord.pitches:
-		black += int(pitch in Chords.BLACK_PITCHES)
-	for note in exercise.notes:
-		var tone := chord.pitches.find(note.midi % 12)
-		suite.expect(tone != -1 and note.letter == (root_letter + 2 * tone) % 7, "chord spelling and membership " + sample)
-	suite.expect(black == exercise.difficulty or exercise.difficulty == Exercises.Difficulty.ADVANCED,
-		"beginner and intermediate black-key budgets are independent of length " + sample)
-	if exercise.difficulty == Exercises.Difficulty.BEGINNER:
-		var lowest := 127
-		var highest := 0
-		for note in exercise.notes:
-			lowest = mini(lowest, note.midi)
-			highest = maxi(highest, note.midi)
-		suite.expect(lowest % 12 == chord.root and highest - lowest == 7, "beginner arpeggio uses one root-position triad " + sample)
 
 
 func _check_interval(suite: SceneTree, exercise: Exercises.Exercise, sample: String) -> void:
