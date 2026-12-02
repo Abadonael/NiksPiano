@@ -1,6 +1,6 @@
 # Nik's Piano
 
-Nik's Piano 0.7.5 is an offline piano, music trainer, and chord progression editor built with Godot 4.7.2 and GDScript. It uses the Compatibility renderer, with portrait note training, Circle of Fifths, and Harmony Lab, and landscape piano practice.
+Nik's Piano 0.7.9 is an offline piano, music trainer, and chord progression editor built with Godot 4.7.2 and GDScript. It uses the Compatibility renderer, with portrait note training, Circle of Fifths, and Harmony Lab, and landscape piano practice.
 
 ## Run on Windows
 
@@ -33,7 +33,7 @@ Version 0.7.2 selections migrate to **Все ноты** with enough ledger room 
 
 **Мелодии** offers **Первые фразы**, **Чтение мелодий**, **Арпеджио**, **Гармонические интервалы**, and **Знаки при ключе**. In **Первые фразы**, choose treble (C4–G4) or bass (C3–G3). All four quarter notes appear in one measure. Play them in order at your own pace and press again for a repeated note. The next phrase appears automatically. Shuffled cycles cover ascending steps, descending steps, a change of direction, repeated notes, and a small skip.
 
-**Чтение мелодий** trains melodic contour, motifs and leaps in a fixed major or natural-minor key. Each profile draws complete 8-, 12- or 16-note phrases in quarter notes. The profiles are **Ступени** (third, fifth, 0), **Мотивы** (fifth, octave, 1), **Скачки** (octave, 18 semitones, 2), and **Сложное чтение** (diatonic tenth, 23 semitones, 3). The three limits describe the largest consecutive leap, overall phrase span and ledger-line budget. Open **Настроить чтение** to set the leap, ledger budget and key independently. The selected key, clef and overrides carry across pages and phrases. **Чтение в тональности** under **Знаки при ключе** works on applying and reinforcing the selected major key signature.
+**Чтение мелодий** trains melodic contour, motifs and leaps in a fixed major or natural-minor key. Each profile draws complete 8-, 12- or 16-note phrases in quarter notes. The profiles are **Ступени** (third, fifth, 0), **Мотивы** (fifth, octave, 1), **Скачки** (octave, 18 semitones, 2), and **Сложное чтение** (diatonic tenth, 23 semitones, 3). The three limits describe the largest consecutive leap, overall phrase span and ledger-line budget. **Тональность** shows the selected key and its signature directly below the profile. Tap it to choose a key. Open **Настроить чтение** to set the largest leap and ledger-line budget. Changing the key preserves these settings, and changing the profile applies its defaults while preserving the key. The key, clef and overrides are saved across sessions. **Чтение в тональности** under **Знаки при ключе** works on applying and reinforcing the selected major key signature.
 
 **Арпеджио** keeps the separate 4, 8, 12, 16 or 24 note choice. **Гармонические интервалы** succeeds when both written keys are held together and briefly shows the interval's Russian name. Melodies uses two-octave treble (C4–B5) and bass (C2–B3) keyboards. Longer exercises turn pages automatically. The active target is amber, completed notes are green, and a wrong key sounds and briefly flashes red.
 
@@ -133,7 +133,7 @@ Install the Android export templates matching Godot 4.7.2, OpenJDK 17, and the A
 $godot = 'C:\path\to\Godot_v4.7.2-stable_win64_console.exe'
 New-Item -ItemType Directory -Force -Path builds/android | Out-Null
 & $godot --headless --editor --import --path .
-& $godot --headless --path . --export-debug Android builds/android/NiksPiano-0.7.8-melodic-reading-debug.apk
+& $godot --headless --path . --export-debug Android builds/android/NiksPiano-0.7.9-melodies-ui-debug.apk
 ```
 
 Copy the resulting APK to the phone and open it in the file manager. If prompted, allow installation from that file manager, then tap **Install**. Open **Nik's Piano** from the launcher.
