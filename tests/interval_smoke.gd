@@ -2,6 +2,7 @@ extends SceneTree
 
 const Main := preload("res://main.tscn")
 const Intervals := preload("res://scripts/interval_recognition.gd")
+const Preview := preload("res://scripts/interval_preview.gd")
 const Theory := preload("res://tests/interval_theory.gd")
 const IntervalGame := preload("res://scripts/interval_game.gd")
 const PianoAudio := preload("res://scripts/piano_audio.gd")
@@ -9,13 +10,14 @@ const Exercises := preload("res://scripts/melody_exercises.gd")
 const Settings := preload("res://scripts/settings.gd")
 const Notes := preload("res://scripts/notes.gd")
 const Finish := preload("res://scripts/finish.gd")
-const OUTPUT := "res://builds/screenshots/0.7.13-intervals"
+const OUTPUT := "res://builds/screenshots/0.7.14-interval-menu"
 
 var _app: Control
 var _menu: Control
 var _game: IntervalGame
 var _audio: PianoAudio
 var _graphical: bool
+var _portrait_size: Vector2i
 var _attacks: Array[Array] = []
 var _single_attacks: Array[int] = []
 var _captures: Array[AudioEffectCapture] = []
@@ -33,6 +35,7 @@ func _run() -> void:
 	if not _graphical:
 		root.size = Vector2i(320, 640)
 		Theory.new().run(self)
+	_portrait_size = root.size
 	var folder := "res://.godot/checks/intervals/%d" % OS.get_process_id()
 	expect(DirAccess.make_dir_recursive_absolute(folder) == OK, "isolated settings fixture")
 	if _graphical:
@@ -54,6 +57,7 @@ func _run() -> void:
 	await _check_workflow(path)
 	_app.queue_free()
 	await _settle()
+	await _check_restart(path)
 	for capture in _captures:
 		AudioServer.remove_bus(AudioServer.bus_count - 1)
 	print("Intervals %s: %d checks, %d failures." % ["graphical" if _graphical else "headless", _checks, _failures])
@@ -63,29 +67,54 @@ func _run() -> void:
 func _check_legacy(path: String) -> void:
 	var fresh := Settings.new(path)
 	fresh.load_settings()
-	expect(fresh.intervals.profile == Intervals.Profile.THROUGH_FIFTH and fresh.intervals.selected_numbers == [2, 3, 4, 5]
+	expect(not fresh.intervals.exact_identification and fresh.intervals.selected_numbers == [2, 3, 4, 5]
 		and fresh.intervals.mode == Intervals.Mode.RECOGNITION and fresh.intervals.clef == Notes.Clef.TREBLE,
-		"clean install starts on recognition, through fifth, all targets and treble")
+		"clean install starts on recognition, seconds through fifths, number identification and treble")
 	var legacy := ConfigFile.new()
 	legacy.set_value("melodies", "kind", Exercises.Kind.INTERVAL)
 	legacy.set_value("melodies", "difficulty", Exercises.Difficulty.ADVANCED)
 	legacy.set_value("melodies", "clef", Notes.Clef.BASS)
 	legacy.set_value("harmony", "by_measure", false)
-	const PROFILES := [Intervals.Profile.THROUGH_FIFTH, Intervals.Profile.THROUGH_FIFTH,
-		Intervals.Profile.THROUGH_OCTAVE, Intervals.Profile.EXACT]
-	for old_profile in range(PROFILES.size()):
+	for old_profile in range(4):
 		legacy.set_value("interval_recognition", "profile", old_profile)
 		legacy.set_value("interval_recognition", "focus", 3 if old_profile < 2 else 8)
 		expect(legacy.save(path) == OK, "write legacy settings")
 		fresh.load_settings()
-		expect(fresh.intervals.profile == PROFILES[old_profile] and fresh.intervals.selected_numbers == ([3] if old_profile < 2 else [8])
-			and fresh.intervals.clef == Notes.Clef.BASS and not fresh.harmony_by_measure, "each old profile and valid focus migrate")
+		expect(fresh.intervals.exact_identification == (old_profile == 3)
+			and fresh.intervals.selected_numbers == ([3] if old_profile < 2 else [8])
+			and fresh.intervals.clef == Notes.Clef.BASS and not fresh.harmony_by_measure, "0.7.12 focus migrates")
 	legacy.set_value("interval_recognition", "profile", 1)
 	legacy.set_value("interval_recognition", "focus", 8)
 	expect(legacy.save(path) == OK, "write invalid legacy focus fixture")
 	fresh.load_settings()
 	expect(fresh.intervals.selected_numbers == [2, 3, 4, 5], "invalid focus falls back to all supported numbers")
+	const SECTION := "interval_recognition"
+	const SELECTIONS := [[2, 3, 4, 5], [2, 8], [3, 5]]
+	legacy.set_value(SECTION, "version", 1)
+	legacy.set_value(SECTION, "mode", Intervals.Mode.CONSTRUCTION)
+	legacy.set_value(SECTION, "clef", Notes.Clef.BASS)
+	for profile in range(3):
+		legacy.set_value(SECTION, "profile", profile)
+		legacy.set_value(SECTION, "selected_numbers", SELECTIONS[profile])
+		expect(legacy.save(path) == OK, "write 0.7.13 settings")
+		fresh.load_settings()
+		expect(fresh.intervals.exact_identification == (profile == 2) and fresh.intervals.selected_numbers == SELECTIONS[profile]
+			and fresh.intervals.mode == Intervals.Mode.CONSTRUCTION and fresh.intervals.clef == Notes.Clef.BASS
+			and fresh.melody_difficulty == Exercises.Difficulty.ADVANCED and not fresh.harmony_by_measure,
+			"0.7.13 migration preserves checklist, mode, clef and other settings")
+		fresh.save()
+		var migrated := ConfigFile.new()
+		expect(migrated.load(path) == OK and migrated.get_value(SECTION, "version", 0) == 2
+			and migrated.get_value(SECTION, "exact_identification", null) == (profile == 2)
+			and not migrated.has_section_key(SECTION, "profile") and not migrated.has_section_key(SECTION, "focus"),
+			"schema 2 saves exact identification and removes obsolete keys")
+		fresh.load_settings()
+		expect(fresh.intervals.exact_identification == (profile == 2) and fresh.intervals.selected_numbers == SELECTIONS[profile],
+			"migrated settings survive reload")
 	fresh.intervals.clef = Notes.Clef.TREBLE
+	fresh.intervals.mode = Intervals.Mode.RECOGNITION
+	fresh.intervals.exact_identification = false
+	fresh.intervals.set_selection([2, 3, 4, 5])
 	fresh.save()
 
 
@@ -93,67 +122,72 @@ func _check_workflow(path: String) -> void:
 	var portrait := root.size
 	await _activate(_menu._mode_buttons[Settings.Mode.MELODIES])
 	await _activate(_menu._exercise_buttons[Exercises.Kind.INTERVAL])
-	expect(_menu._interval_section.is_visible_in_tree() and _menu._interval_targets[3].visible
-		and not _menu._interval_targets[4].visible, "portrait configuration shows only profile targets")
-	await _capture("01-configuration")
-	await _toggle_targets([2, 4])
+	expect(_menu._interval_section.is_visible_in_tree() and not _menu._melody_choices.visible,
+		"opens the dedicated interval settings from Melodies")
+	_check_menu_and_previews(Notes.Clef.TREBLE)
+	await _capture("01-default-treble-exact-off")
+	await _activate(_menu._interval_targets[0], Vector2(0.84, 0.5))
+	await _toggle_targets([4])
 	expect(_app.preferences.intervals.selected_numbers == [3, 5], "two independent targets selected")
-	await _capture("02-multiple-targets")
-	await _start(4)
+	await _start(7)
 	_choose_written_example(3)
-	expect(_game._practice.choices() == ["Секунда", "Терция", "Кварта", "Квинта"]
-		and _game._prompt.text == "Какой это интервал?", "thirds and fifths still offer all four neutral answers")
-	await _capture("03-recognition-fifth")
+	expect(_game._practice.choices() == ["Секунда", "Терция", "Кварта", "Квинта", "Секста", "Септима", "Октава"]
+		and _game._prompt.text == "Какой это интервал?", "thirds and fifths still offer all seven neutral answers")
 	await _check_recognition_feedback()
 	await _back(portrait)
 
-	await _select_profile(Intervals.Profile.THROUGH_OCTAVE)
-	expect(_app.preferences.intervals.selected_numbers == [3, 5], "profile change retains selected numbers")
 	await _activate(_menu._interval_all_targets)
-	expect(_app.preferences.intervals.selected_numbers == [2, 3, 4, 5, 6, 7, 8], "All selects the entire profile")
+	expect(_app.preferences.intervals.selected_numbers == [2, 3, 4, 5, 6, 7, 8]
+		and not _app.preferences.intervals.exact_identification, "All selects the seven interval numbers and leaves exact off")
+	await _capture("02-all-treble-exact-off")
 	await _start(7)
-	_choose_written_example(7)
-	await _capture("04-recognition-octave")
+	_choose_written_example(8)
 	if _graphical:
 		root.size = Vector2i(640, 320)
 		await _settle()
 		_check_controls(7)
-		await _capture("10a-small-recognition")
 	await _back(portrait)
 
-	await _select_profile(Intervals.Profile.EXACT)
+	await _toggle_targets([2, 4, 6, 7, 8])
+	await _activate(_menu._interval_exact)
+	expect(_app.preferences.intervals.exact_identification and _app.preferences.intervals.selected_numbers == [3, 5],
+		"exact identification keeps both interval numbers selected")
+	await _capture("03-thirds-and-fifths-exact-on")
 	await _start(4)
 	_choose_written_example(3, true)
 	var exact := _game._practice.question
 	var index := _game._practice.choices().find(exact.full_name())
 	expect("Большая терция" in _game._practice.choices() and "Малая терция" in _game._practice.choices(),
 		"exact recognition offers both third qualities in the same question")
-	await _capture("05-recognition-exact")
 	_click(_game._buttons[index])
 	expect(_game._practice.complete and _game._feedback.text == exact.full_name() and _attacks.size() == 2,
 		"one exact choice triggers full feedback and playback")
 	await _back(portrait)
 
-	await _select_profile(Intervals.Profile.THROUGH_FIFTH)
-	await _toggle_targets([2, 4, 5, 3])
-	expect(_app.preferences.intervals.selected_numbers == [3], "last target cannot be deselected")
-	await _start(4)
+	await _activate(_menu._interval_all_targets)
+	expect(_app.preferences.intervals.exact_identification and _app.preferences.intervals.selected_numbers.size() == 7,
+		"All leaves exact on")
+	await _toggle_targets([2, 4, 5, 6, 7, 8, 3])
+	expect(_app.preferences.intervals.selected_numbers == [3] and _menu._interval_targets[1].button_pressed
+		and _menu._interval_exact.button_pressed, "the last target remains selected and exact remains on")
+	await _activate(_menu._interval_exact)
+	await _capture("04-only-thirds-exact-off")
+	await _start(7)
 	expect(_game._practice.question.number == 3 and _game._prompt.text == "Какой это интервал?", "focused thirds keep a neutral prompt")
-	await _capture("06-recognition-thirds")
 	await _back(portrait)
 
 	await _activate(_menu._interval_modes[Intervals.Mode.CONSTRUCTION])
+	expect(_app.preferences.intervals.selected_numbers == [3] and not _app.preferences.intervals.exact_identification,
+		"switching exercises preserves interval numbers and exact identification")
 	await _start(0)
 	_choose_written_example(3)
-	await _capture("07-construction-before")
 	await _check_construction_feedback()
-	await _capture("08-construction-correct")
 	await create_timer(IntervalGame.FEEDBACK_SECONDS + 0.10).timeout
 	expect(_notation_pitches().size() == 1 and _game._feedback.text.is_empty() and _attacks.size() == 3,
 		"next construction resets notation and remains silent")
 	await _back(portrait)
 
-	await _select_profile(Intervals.Profile.EXACT)
+	await _activate(_menu._interval_exact)
 	await _start(0)
 	_choose_written_example(3, true, true)
 	var chromatic := _game._practice.question
@@ -166,7 +200,6 @@ func _check_workflow(path: String) -> void:
 		"black key gives written exact feedback while muted")
 	var signs: PackedInt32Array = _game._staff._signs[0][0]
 	expect(signs[1] == chromatic.pitches[1].accidental, "target accidental appears on the staff")
-	await _capture("09-construction-accidental")
 	await create_timer(0.12).timeout
 	if _graphical:
 		for capture in _captures:
@@ -174,10 +207,11 @@ func _check_workflow(path: String) -> void:
 		root.size = Vector2i(640, 320)
 		await _settle()
 		_check_controls(0)
-		await _capture("10b-small-construction")
 	await _back(portrait)
 
 	await _activate(_menu._clef_buttons[Notes.Clef.BASS])
+	_check_menu_and_previews(Notes.Clef.BASS)
+	await _capture("05-bass-only-thirds-exact-on")
 	await _start(0)
 	expect(_game._staff._exercise.clef == Notes.Clef.BASS and _game._practice.keyboard_base == 36,
 		"bass clef reaches the staff and selects the corresponding fixed keyboard octave range")
@@ -185,19 +219,99 @@ func _check_workflow(path: String) -> void:
 
 	var saved := Settings.new(path)
 	saved.load_settings()
-	expect(saved.intervals.profile == Intervals.Profile.EXACT and saved.intervals.selected_numbers == [3]
+	expect(saved.intervals.exact_identification and saved.intervals.selected_numbers == [3]
 		and saved.intervals.mode == Intervals.Mode.CONSTRUCTION and saved.intervals.clef == Notes.Clef.BASS
 		and saved.arpeggios.clef == Notes.Clef.BASS and saved.melody_clef == Notes.Clef.BASS
 		and saved.melody_difficulty == Exercises.Difficulty.ADVANCED and not saved.harmony_by_measure,
-		"mode, profile, clef and selection round-trip independently of other exercises")
+		"mode, exact identification, clef and selection round-trip independently of other exercises")
 	await create_timer(IntervalGame.FEEDBACK_SECONDS).timeout
 	expect(_attacks.size() == 3 and _game._practice == null and _menu.visible, "leaving during feedback cancels the transition")
+
+
+func _check_menu_and_previews(clef: Notes.Clef) -> void:
+	var scroll: ScrollContainer = _menu._scroll
+	var grid := _menu._interval_exact.get_parent() as GridContainer
+	var cells := grid.get_children()
+	var scale := root.get_final_transform().get_scale()
+	expect(grid.columns == 2 and cells.size() == 8 and cells[6] == _menu._interval_targets[6]
+		and cells[7] == _menu._interval_exact, "exact identification occupies the rightmost cell in the octave row")
+	var right_edge := scroll.get_global_rect().end.x
+	var first := cells[0] as CheckBox
+	for index in range(cells.size()):
+		var cell := cells[index] as CheckBox
+		var rect := cell.get_global_rect()
+		var label := cell.get_child(0).get_child(0) as Label
+		expect(cell.is_visible_in_tree() and absf(rect.size.x - first.size.x) <= 1.0 and rect.size.y == first.size.y
+			and rect.end.x <= right_edge + 0.1 and rect.size.y * scale.y >= 44.0,
+			"checkbox card %d fits the viewport at a consistent tappable size (%s)" % [index + 1, rect])
+		expect(label.get_visible_line_count() == label.get_line_count() and (index == 7 or label.get_line_count() == 1),
+			"the label for card %d fits and keeps each interval name together" % (index + 1))
+		if index % 2 == 1:
+			var left := (cells[index - 1] as CheckBox).get_global_rect()
+			expect(is_equal_approx(left.position.y, rect.position.y) and left.end.x < rect.position.x,
+				"each row has a left and right card")
+	expect(Finish.safe_bounds(_menu).encloses(_menu._start.get_global_rect()) and _menu._start.visible
+		and scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED,
+		"Start stays accessible and horizontal scrolling is disabled")
+	const LETTERS := [1, 2, 3, 4, 5, 6, 0]
+	const OFFSETS := [2, 4, 5, 7, 9, 11, 12]
+	var base_midi := 60 if clef == Notes.Clef.TREBLE else 48
+	var base_octave := 4 if clef == Notes.Clef.TREBLE else 3
+	# C4 is a ledger line below E4. C3 is the second space above G2.
+	var lower_step := -2 if clef == Notes.Clef.TREBLE else 3
+	var baseline := -1.0
+	for index in range(7):
+		var preview: Preview = _menu._interval_previews[index]
+		expect(preview.lower.clef == clef and preview.upper.clef == clef
+			and preview.lower.midi == base_midi and preview.lower.octave == base_octave and preview.lower.letter == 0
+			and preview.upper.midi == base_midi + OFFSETS[index] and preview.upper.letter == LETTERS[index]
+			and preview.upper.octave == base_octave + int(index == 6), "each written and MIDI pitch matches the C-natural example")
+		var space := preview.staff_space()
+		var low := preview.note_center(preview.lower)
+		var high := preview.note_center(preview.upper)
+		expect(preview.lower.step == lower_step and preview.upper.step == lower_step + index + 1
+			and is_equal_approx(low.y, preview.staff_bottom() - lower_step * space * 0.5)
+			and is_equal_approx(low.y - high.y, (index + 1) * space * 0.5),
+			"the noteheads occupy the correct staff positions for the numbered interval")
+		var expected_ledgers: Array = [-2] if clef == Notes.Clef.TREBLE else []
+		expect(Notes.ledger_steps(preview.lower.step) == expected_ledgers and
+			Notes.ledger_steps(preview.upper.step) == ([10] if clef == Notes.Clef.BASS and index == 6 else []),
+			"treble C4 and bass octave C4 have the correct ledger lines")
+		if index == 0:
+			baseline = low.y
+		expect(is_equal_approx(low.y, baseline), "all lower C noteheads share one baseline")
+		expect(high.x - low.x > 1.18 * space if index == 0 else is_equal_approx(low.x, high.x),
+			"the second is displaced sideways and all other intervals are aligned")
+		var inset := Rect2(Vector2.ZERO, preview.size).grow(-0.65 * space)
+		expect(inset.has_point(low) and inset.has_point(high) and space * scale.y >= 4.0,
+			"both glyph centers fit inside the readable preview with room for their noteheads")
+
+
+func _check_restart(path: String) -> void:
+	_app = Main.instantiate()
+	_app.preferences = Settings.new(path)
+	root.add_child(_app)
+	_menu = _app.get_node("Menu")
+	await _settle()
+	await _activate(_menu._mode_buttons[Settings.Mode.MELODIES])
+	expect(_menu._melody_choices.visible and not _menu._interval_section.visible,
+		"restarting opens the regular Melodies exercise list before choosing intervals")
+	await _activate(_menu._exercise_buttons[Exercises.Kind.INTERVAL])
+	expect(_menu._interval_modes[Intervals.Mode.CONSTRUCTION].button_pressed and _menu._interval_exact.button_pressed
+		and _menu._interval_targets[1].button_pressed and _menu._clef_buttons[Notes.Clef.BASS].button_pressed,
+		"restarting recreates the saved controls through the normal menu")
+	_click(_menu._back)
+	await _settle()
+	expect(_menu._melody_choices.visible and not _menu._interval_section.visible,
+		"Back from interval settings returns to the Melodies exercise list")
+	_app.queue_free()
+	await _settle()
 
 
 func _check_recognition_feedback() -> void:
 	var first := _game._practice.question
 	var correct := first.number - 2
-	_click(_game._buttons[(correct + 1) % 4])
+	_click(_game._buttons[(correct + 1) % 7])
 	expect(_game._feedback.text == "Попробуйте ещё раз" and _game._practice.question == first
 		and _game._feedback.get_theme_color("font_color") == _game._staff.ERROR_INK, "wrong choice is red and stays on the question")
 	await create_timer(IntervalGame.RETRY_SECONDS + 0.1).timeout
@@ -268,11 +382,6 @@ func _press_piano(midi: int) -> void:
 		event.pressed = pressed
 		event.position = piano.position + location
 		root.push_input(event, true)
-
-
-func _select_profile(profile: Intervals.Profile) -> void:
-	await _activate(_menu._interval_profiles[profile])
-	expect(_app.preferences.intervals.profile == profile, "profile changes via menu")
 
 
 func _toggle_targets(numbers: Array[int]) -> void:
@@ -379,20 +488,21 @@ func _check_audio_pair() -> void:
 	print("Interval audio onset spread: %.2f ms." % (spread * 1000.0))
 
 
-func _click(control: Control) -> void:
+func _click(control: Control, fraction := Vector2(0.5, 0.5)) -> void:
+	var rect := control.get_global_rect()
 	for pressed in [true, false]:
 		var event := InputEventMouseButton.new()
 		event.button_index = MOUSE_BUTTON_LEFT
 		event.pressed = pressed
-		event.position = control.get_global_rect().get_center()
+		event.position = rect.position + rect.size * fraction
 		root.push_input(event, true)
 
 
-func _activate(control: Control) -> void:
+func _activate(control: Control, fraction := Vector2(0.5, 0.5)) -> void:
 	var scroll: ScrollContainer = _menu._home_scroll if _menu._home_scroll.visible else _menu._scroll
 	scroll.ensure_control_visible(control)
 	await _settle()
-	_click(control)
+	_click(control, fraction)
 	await _settle()
 
 
@@ -406,7 +516,7 @@ func _capture(name: String) -> void:
 		return
 	await _settle()
 	await RenderingServer.frame_post_draw
-	var filename := OUTPUT.path_join(name + ".png")
+	var filename := OUTPUT.path_join("%dx%d-%s.png" % [_portrait_size.x, _portrait_size.y, name])
 	expect(root.get_texture().get_image().save_png(filename) == OK, "capture " + name)
 
 

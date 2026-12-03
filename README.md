@@ -1,6 +1,6 @@
 # Nik's Piano
 
-Nik's Piano 0.7.13 is an offline piano, music trainer, and chord progression editor built with Godot 4.7.2 and GDScript. It uses the Compatibility renderer, with portrait note training, Circle of Fifths, and Harmony Lab, and landscape piano practice.
+Nik's Piano 0.7.14 is an offline piano, music trainer, and chord progression editor built with Godot 4.7.2 and GDScript. It uses the Compatibility renderer, with portrait note training, Circle of Fifths, and Harmony Lab, and landscape piano practice.
 
 ## Run on Windows
 
@@ -35,7 +35,7 @@ Version 0.7.2 selections migrate to **Все ноты** with enough ledger room 
 
 **Чтение мелодий** trains melodic contour, motifs and leaps in a fixed major or natural-minor key. Each profile draws complete 8-, 12- or 16-note phrases in quarter notes. The profiles are **Ступени** (third, fifth, 0), **Мотивы** (fifth, octave, 1), **Скачки** (octave, 18 semitones, 2), and **Сложное чтение** (diatonic tenth, 23 semitones, 3). The three limits describe the largest consecutive leap, overall phrase span and ledger-line budget. **Тональность** shows the selected key and its signature directly below the profile. Tap it to choose a key. Open **Настроить чтение** to set the largest leap and ledger-line budget. Changing the key preserves these settings, and changing the profile applies its defaults while preserving the key. The key, clef and overrides are saved across sessions. **Чтение в тональности** under **Знаки при ключе** works on applying and reinforcing the selected major key signature.
 
-In **Гармонические интервалы**, **Узнай интервал** asks the learner to identify two written notes in treble or bass clef. **Построй интервал** gives one written note and asks the learner to play a single higher key on the two-octave piano. **До квинты** covers diatonic interval numbers from seconds through fifths, and **До октавы** extends through octaves. **Точное определение** adds major, minor, and perfect qualities, including examples with sharps and flats. The **Что тренируем** checklist filters the generated questions. Recognition still offers the full set of number choices in the first two profiles or four full names in the exact profile. A correct answer reveals the full name, shows the second note in Construction, and plays both pitches together when sound is enabled. The next interval appears automatically.
+In **Гармонические интервалы**, **Узнай интервал** asks the learner to identify two written notes in treble or bass clef. **Построй интервал** gives one written note and asks the learner to play a single higher key on the two-octave piano. Select any combination of seconds through octaves under **Что тренируем**. The seven examples start at C4 in treble or C3 in bass. The independent **Точное определение** checkbox adds major, minor, and perfect qualities, including exercises with sharps and flats. Recognition offers seven interval numbers or four full interval names. A correct answer reveals the full name, shows the second note in Construction, and plays both pitches together when sound is enabled. The next interval appears automatically.
 
 The piano-entry exercises in Melodies use two-octave treble (C4–B5) and bass (C2–B3) keyboards. Longer exercises turn pages automatically. The active target is amber, completed notes are green, and a wrong key sounds and briefly flashes red.
 
@@ -135,7 +135,7 @@ Install the Android export templates matching Godot 4.7.2, OpenJDK 17, and the A
 $godot = 'C:\path\to\Godot_v4.7.2-stable_win64_console.exe'
 New-Item -ItemType Directory -Force -Path builds/android | Out-Null
 & $godot --headless --editor --import --path .
-& $godot --headless --path . --export-debug Android builds/android/NiksPiano-0.7.13-intervals-debug.apk
+& $godot --headless --path . --export-debug Android builds/android/NiksPiano-0.7.14-interval-menu-debug.apk
 ```
 
 Copy the resulting APK to the phone and open it in the file manager. If prompted, allow installation from that file manager, then tap **Install**. Open **Nik's Piano** from the launcher.

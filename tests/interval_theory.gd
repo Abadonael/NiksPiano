@@ -4,7 +4,7 @@ const Intervals := preload("res://scripts/interval_recognition.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
 const Notes := preload("res://scripts/notes.gd")
 const NATURAL_MIDI := [0, 2, 4, 5, 7, 9, 11]
-const EXPECTED_NUMBERS := [[2, 3, 4, 5], [2, 3, 4, 5, 6, 7, 8], [2, 3, 4, 5, 6, 7, 8]]
+const EXPECTED_NUMBERS: Array[int] = [2, 3, 4, 5, 6, 7, 8]
 const SEMITONES := {2: [1, 2], 3: [3, 4], 4: [5], 5: [7], 6: [8, 9], 7: [10, 11], 8: [12]}
 
 
@@ -13,39 +13,42 @@ func run(suite: SceneTree) -> void:
 	_check_selection(suite)
 	var count := 0
 	for clef: Notes.Clef in Notes.Clef.values():
-		for profile: Intervals.Profile in Intervals.Profile.values():
+		for exact in [false, true]:
 			var config := Intervals.Configuration.new()
-			config.select_profile(profile)
+			config.exact_identification = exact
 			config.clef = clef
-			suite.expect(config.numbers() == EXPECTED_NUMBERS[profile], "profile includes the expected interval numbers")
 			for mode: Intervals.Mode in Intervals.Mode.values():
 				config.mode = mode
-				var subsets: Array[Array] = [config.numbers(), [3, 5]]
-				for number in config.numbers():
+				var subsets: Array[Array] = [EXPECTED_NUMBERS, [2, 3], [3, 5]]
+				for number in EXPECTED_NUMBERS:
 					subsets.append([number])
 				for subset in subsets:
 					config.set_selection(subset)
 					count += _check_practice(suite, config)
-	print("Interval theory: %d generated questions across both exercises, profiles, clefs and target subsets." % count)
+	print("Interval theory: %d generated questions across both exercises, identification modes, clefs and target subsets." % count)
 
 
 func _check_selection(suite: SceneTree) -> void:
 	var config := Intervals.Configuration.new()
-	suite.expect(Intervals.Profile.size() == 3 and config.profile == Intervals.Profile.THROUGH_FIFTH
-		and config.mode == Intervals.Mode.RECOGNITION and config.selected_numbers == [2, 3, 4, 5], "three profiles and correct defaults")
-	config.set_selection([3, 5])
-	config.select_profile(Intervals.Profile.EXACT)
-	suite.expect(config.selected_numbers == [3, 5], "expanding the profile keeps existing targets")
-	config.toggle_number(8)
-	config.select_profile(Intervals.Profile.THROUGH_FIFTH)
-	suite.expect(config.selected_numbers == [3, 5], "narrowing drops only unavailable targets")
+	suite.expect(not config.exact_identification and config.mode == Intervals.Mode.RECOGNITION
+		and config.selected_numbers == [2, 3, 4, 5], "correct defaults")
+	for mask in range(1, 1 << EXPECTED_NUMBERS.size()):
+		var selection: Array[int] = []
+		for index in range(EXPECTED_NUMBERS.size()):
+			if mask & (1 << index):
+				selection.append(EXPECTED_NUMBERS[index])
+		config.set_selection(selection)
+		config.exact_identification = true
+		suite.expect(config.selected_numbers == selection, "every nonempty subset is available with exact identification")
+		config.exact_identification = false
+		suite.expect(config.selected_numbers == selection, "every nonempty subset is available with number identification")
+	config.set_selection([5, 3, 3, 9])
+	suite.expect(config.selected_numbers == [3, 5], "invalid and duplicate target numbers are discarded")
 	config.toggle_number(5)
 	config.toggle_number(3)
 	suite.expect(config.selected_numbers == [3], "last target remains checked")
-	config.select_profile(Intervals.Profile.THROUGH_OCTAVE)
-	config.set_selection([7, 8])
-	config.select_profile(Intervals.Profile.THROUGH_FIFTH)
-	suite.expect(config.selected_numbers == config.numbers(), "all allowed types are restored when no targets remain")
+	config.set_selection([])
+	suite.expect(config.selected_numbers == [2, 3, 4, 5], "empty saved selection falls back to the installation defaults")
 
 
 func _check_examples(suite: SceneTree) -> void:
@@ -77,7 +80,7 @@ func _check_practice(suite: SceneTree, config: Intervals.Configuration) -> int:
 	var practice := Intervals.new(config)
 	var selected := config.selected_numbers
 	var construction := config.mode == Intervals.Mode.CONSTRUCTION
-	var exact := config.profile == Intervals.Profile.EXACT
+	var exact := config.exact_identification
 	var qualities: Dictionary[int, Dictionary] = {}
 	var roots := {}
 	var root_octaves := {}
@@ -104,7 +107,7 @@ func _check_practice(suite: SceneTree, config: Intervals.Configuration) -> int:
 			if construction:
 				_check_construction(suite, practice, exact)
 			else:
-				_check_recognition(suite, practice, config.numbers(), exact)
+				_check_recognition(suite, practice, EXPECTED_NUMBERS, exact)
 			practice.next_question()
 	for number: int in selected:
 		var counts: Dictionary = qualities[number]
@@ -116,7 +119,7 @@ func _check_practice(suite: SceneTree, config: Intervals.Configuration) -> int:
 	if selected.size() > 1:
 		suite.expect(roots.size() >= 5 and root_octaves.size() >= 2, "reference letters and octave placements vary")
 		suite.expect(signs.has(-1) and signs.has(1) if exact else signs.size() == 1,
-			"only the exact profile generates sharps and flats")
+			"only exact identification generates sharps and flats")
 	return CYCLES * selected.size()
 
 
@@ -134,7 +137,7 @@ func _check_recognition(suite: SceneTree, practice: Intervals, numbers: Array[in
 			allowed.append(Intervals.NUMBER_NAMES[number - 2])
 	for choice in choices:
 		unique[choice] = true
-		suite.expect(choice in allowed, "every answer is a valid identity in the profile")
+		suite.expect(choice in allowed, "every answer is a valid identity in the complete vocabulary")
 	suite.expect(choices.size() == (4 if exact else numbers.size()) and unique.size() == choices.size()
 		and choices.has(correct) and practice.prompt() == "Какой это интервал?", "unique choices and neutral wording with one correct answer")
 	if exact and not Intervals.is_perfect_number(question.number):
@@ -155,7 +158,7 @@ func _check_construction(suite: SceneTree, practice: Intervals, exact: bool) -> 
 	var quality_word: String = Intervals.PROMPT_QUALITIES[question.quality]
 	suite.expect(question.pitches[0].accidental == 0 and practice.choices().is_empty()
 		and practice.prompt().contains(quality_word) == exact and practice.prompt().ends_with("вверх"),
-		"construction gives an ascending instruction with quality only in the exact profile")
+		"construction gives an ascending instruction with quality only in exact mode")
 	suite.expect(practice.press_pitch(first - 1) == Intervals.Result.IGNORED
 		and practice.press_pitch(first + Exercises.KEYBOARD_SIZE) == Intervals.Result.IGNORED, "outside key range is ignored")
 	suite.expect(practice.press_pitch(wrong_octave) == Intervals.Result.WRONG
@@ -178,8 +181,8 @@ func _check_pitch_pair(suite: SceneTree, question: Intervals.Question, config: I
 			suite.expect(step in range(-2, 11) and Notes.ledger_steps(step).size() <= 1, "recognition stays within one ledger line")
 		suite.expect(pitch.midi == (pitch.octave + 1) * 12 + NATURAL_MIDI[pitch.letter] + pitch.accidental
 			and pitch.midi in range(21, 109) and absi(pitch.accidental) <= 1, "written spelling and MIDI agree")
-		if config.profile != Intervals.Profile.EXACT:
-			suite.expect(pitch.accidental == 0, "number-only profiles have natural pitches")
+		if not config.exact_identification:
+			suite.expect(pitch.accidental == 0, "number-only practice has natural pitches")
 	var semitones := question.pitches[1].midi - question.pitches[0].midi
 	var supported: Array = SEMITONES[question.number]
 	var quality := Intervals.Quality.PERFECT if supported.size() == 1 else (

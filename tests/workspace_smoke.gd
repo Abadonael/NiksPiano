@@ -3,7 +3,6 @@ extends SceneTree
 const Main := preload("res://main.tscn")
 const Settings := preload("res://scripts/settings.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
-const Intervals := preload("res://scripts/interval_recognition.gd")
 const Arpeggios := preload("res://scripts/arpeggios.gd")
 const MelodicReading := preload("res://scripts/melodic_reading.gd")
 const Notes := preload("res://scripts/notes.gd")
@@ -117,7 +116,9 @@ func _check_melodies() -> void:
 		await _activate(_menu._exercise_buttons[kind])
 		_check(_menu._exercise_buttons[kind].accessibility_name == titles[kind]
 			and _menu._arpeggio_section.is_visible_in_tree() == (kind == Exercises.Kind.ARPEGGIO), "conditional options for " + titles[kind])
-		for button: Button in _menu._exercise_buttons + _menu._interval_profiles + _menu._clef_buttons:
+		for button: Button in _menu._exercise_buttons + _menu._interval_modes + _menu._clef_buttons:
+			if not button.is_visible_in_tree():
+				continue
 			_check_control_width(button, _menu._scroll.get_global_rect())
 			_check_text(button)
 		if kind == Exercises.Kind.PHRASE:
@@ -126,9 +127,8 @@ func _check_melodies() -> void:
 			await _activate(_menu._melodic_profile_buttons[MelodicReading.Profile.COMPLEX])
 			_check(_app.preferences.melodic_reading.profile == MelodicReading.Profile.COMPLEX, "chooses a reading profile")
 		elif kind == Exercises.Kind.INTERVAL:
-			for profile: Intervals.Profile in Intervals.Profile.values():
-				await _activate(_menu._interval_profiles[profile])
-				_check(_app.preferences.intervals.profile == profile, "chooses interval profile")
+			await _activate(_menu._interval_exact)
+			_check(_app.preferences.intervals.exact_identification, "enables exact interval identification")
 		if kind == Exercises.Kind.ARPEGGIO:
 			await _activate(_menu._arpeggio_positions[Arpeggios.Position.FIRST])
 			_check(_app.preferences.arpeggios.position == Arpeggios.Position.FIRST, "chooses inversion independently")
@@ -154,7 +154,7 @@ func _check_melodies() -> void:
 			var interval_game = _app._interval_game
 			_check(_only_visible(interval_game) and root.size.x > root.size.y and interval_game._practice != null
 				and interval_game._practice.clef == Notes.Clef.BASS and interval_game._practice.choices().size() == 4,
-				"interval recognition opens with bass clef and the exact profile")
+				"interval recognition opens with bass clef and exact identification")
 		else:
 			_check(_only_visible(game) and root.size.x > root.size.y and exercise != null, "melody opens its real landscape game")
 		if exercise != null:
@@ -178,8 +178,11 @@ func _check_melodies() -> void:
 	var saved := Settings.new(_settings_path)
 	saved.load_settings()
 	_check(saved.melody_kind == Exercises.Kind.INTERVAL and saved.arpeggios.position == Arpeggios.Position.FIRST
-		and saved.intervals.clef == Notes.Clef.BASS and saved.intervals.profile == Intervals.Profile.EXACT,
+		and saved.intervals.clef == Notes.Clef.BASS and saved.intervals.exact_identification,
 		"reload retains both arpeggio and interval preferences")
+	_click(_menu._back)
+	await _settle()
+	_check(_menu._melody_choices.visible, "Back from interval settings opens the Melodies list")
 	_click(_menu._back)
 	await _settle()
 	await _open_mode(Settings.Mode.MELODIES)

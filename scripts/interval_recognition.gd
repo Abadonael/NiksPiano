@@ -4,15 +4,12 @@ const Notes := preload("res://scripts/notes.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
 
 enum Mode { RECOGNITION, CONSTRUCTION }
-enum Profile { THROUGH_FIFTH, THROUGH_OCTAVE, EXACT }
 enum Quality { INVALID, MAJOR, MINOR, PERFECT }
 enum Result { IGNORED, WRONG, COMPLETE }
 
 const MODE_NAMES := ["Узнай интервал", "Построй интервал"]
-const PROFILE_NAMES := ["До квинты", "До октавы", "Точное определение"]
-const PROFILE_DETAILS := ["Секунды — квинты · номер интервала", "Секунды — октавы · номер интервала",
-	"Секунды — октавы · номер и вид интервала"]
-const MAX_NUMBERS := [5, 8, 8]
+const NUMBERS: Array[int] = [2, 3, 4, 5, 6, 7, 8]
+const DEFAULT_NUMBERS: Array[int] = [2, 3, 4, 5]
 const NUMBER_NAMES := ["Секунда", "Терция", "Кварта", "Квинта", "Секста", "Септима", "Октава"]
 const TARGET_NAMES := ["Секунды", "Терции", "Кварты", "Квинты", "Сексты", "Септимы", "Октавы"]
 const PROMPT_NUMBERS := ["секунду", "терцию", "кварту", "квинту", "сексту", "септиму", "октаву"]
@@ -25,29 +22,19 @@ const STAFF_MAX := 10
 
 class Configuration:
 	var mode := Mode.RECOGNITION
-	var profile := Profile.THROUGH_FIFTH
-	var selected_numbers: Array[int] = [2, 3, 4, 5]
+	var exact_identification := false
+	var selected_numbers: Array[int] = DEFAULT_NUMBERS.duplicate()
 	var clef := Notes.Clef.TREBLE
 
-	func select_profile(value: Profile) -> void:
-		profile = value
-		set_selection(selected_numbers)
-
-	func numbers() -> Array[int]:
-		var values: Array[int] = []
-		values.assign(range(2, MAX_NUMBERS[profile] + 1))
-		return values
-
 	func set_selection(selection: Array) -> void:
-		var allowed := numbers()
 		var retained: Array[int] = []
-		for number in allowed:
+		for number in NUMBERS:
 			if selection.has(number):
 				retained.append(number)
-		selected_numbers = allowed if retained.is_empty() else retained
+		selected_numbers = DEFAULT_NUMBERS.duplicate() if retained.is_empty() else retained
 
 	func toggle_number(number: int) -> void:
-		if number not in numbers():
+		if number not in NUMBERS:
 			return
 		if number not in selected_numbers:
 			selected_numbers.append(number)
@@ -118,8 +105,7 @@ var complete: bool
 var clef: Notes.Clef
 var mode: Mode
 var keyboard_base: int
-var _profile: Profile
-var _numbers: Array[int]
+var exact_identification: bool
 var _number_bag: ShuffleBag
 var _qualities: Dictionary[int, ShuffleBag] = {}
 var _examples: Dictionary[Vector2i, Examples] = {}
@@ -132,9 +118,8 @@ func _init(config: Configuration) -> void:
 	clef = config.clef
 	mode = config.mode
 	keyboard_base = Exercises.first_midi(clef)
-	_profile = config.profile
-	_numbers = config.numbers()
-	for number in _numbers:
+	exact_identification = config.exact_identification
+	for number in NUMBERS:
 		for quality in qualities_for(number):
 			_identities.append(Vector2i(number, quality))
 	_number_bag = ShuffleBag.new(config.selected_numbers.duplicate())
@@ -183,7 +168,7 @@ func _build_examples(selected: Array[int]) -> void:
 		var offset := number - 1
 		for position in range(first, last - offset + 1):
 			_add_example(position, position + offset, 0, 0, natural)
-			if _profile == Profile.EXACT:
+			if exact_identification:
 				for sign in [-1, 1]:
 					_add_example(position, position + offset, 0, sign, altered)
 					if not construction:
@@ -221,9 +206,8 @@ func next_question() -> void:
 
 
 func _build_choices(identity: Vector2i) -> void:
-	if _profile != Profile.EXACT:
-		for number in _numbers:
-			_choices.append(NUMBER_NAMES[number - 2])
+	if not exact_identification:
+		_choices.assign(NUMBER_NAMES)
 		_correct_index = identity.x - 2
 		return
 
@@ -253,7 +237,7 @@ func prompt() -> String:
 	if mode == Mode.RECOGNITION:
 		return "Какой это интервал?"
 	var number: String = PROMPT_NUMBERS[question.number - 2]
-	var specification := "%s %s" % [PROMPT_QUALITIES[question.quality], number] if _profile == Profile.EXACT else number
+	var specification := "%s %s" % [PROMPT_QUALITIES[question.quality], number] if exact_identification else number
 	return "Построй %s вверх" % specification
 
 

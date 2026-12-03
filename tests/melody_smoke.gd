@@ -69,7 +69,7 @@ func run(suite: SceneTree, settings_path: String, screenshots: bool) -> void:
 func _check_menu(menu: Control, settings_path: String) -> void:
 	await _suite.scroll_menu_to(menu._exercise_buttons[0])
 	var exercises: Array[Button] = menu._exercise_buttons
-	var levels: Array[Button] = menu._interval_profiles
+	var modes: Array[Button] = menu._interval_modes
 	var clefs: Array[Button] = menu._clef_buttons
 	_expect(exercises[0].button_pressed and menu._arpeggio_section.visible and not menu._interval_section.visible
 		and clefs[0].button_pressed, "Melodies defaults to the dedicated treble Arpeggio settings")
@@ -79,20 +79,24 @@ func _check_menu(menu: Control, settings_path: String) -> void:
 	await _suite.scroll_menu_to(exercises[Exercises.Kind.INTERVAL])
 	_suite.tap(exercises[Exercises.Kind.INTERVAL].get_global_rect().get_center())
 	_expect(not menu._arpeggio_section.visible and menu._interval_section.visible and clefs[0].is_visible_in_tree(),
-		"intervals offer a profile and clef")
-	await _suite.scroll_menu_to(levels[0])
-	for group: Array in [levels, clefs]:
+		"intervals offer an exercise mode and clef")
+	await _suite.scroll_menu_to(modes[0])
+	for group: Array in [modes, clefs]:
 		for index in range(group.size() - 1):
 			_expect(not group[index].get_global_rect().intersects(group[index + 1].get_global_rect()), "choices do not overlap")
 		for row: Button in group:
 			await _suite.scroll_menu_to(row)
 			_suite.tap(row.get_global_rect().get_center())
 			_suite._check_radio_group(group, row)
+	await _suite.scroll_menu_to(menu._interval_exact)
+	_suite.tap(menu._interval_exact.get_global_rect().get_center())
 	var loaded := Settings.new(settings_path)
 	loaded.load_settings()
 	_expect(loaded.mode == Settings.Mode.MELODIES and loaded.melody_kind == Exercises.Kind.INTERVAL
-		and loaded.intervals.profile == Intervals.Profile.EXACT and loaded.intervals.clef == Notes.Clef.BASS,
+		and loaded.intervals.mode == Intervals.Mode.CONSTRUCTION
+		and loaded.intervals.exact_identification and loaded.intervals.clef == Notes.Clef.BASS,
 		"interval settings persist")
+	_suite.tap(menu._back.get_global_rect().get_center())
 	await _suite.scroll_menu_to(exercises[Exercises.Kind.ARPEGGIO])
 	_suite.tap(exercises[Exercises.Kind.ARPEGGIO].get_global_rect().get_center())
 	_expect(clefs[0].button_pressed, "interval clef choice does not modify the Arpeggio clef")
@@ -110,7 +114,7 @@ func _check_menu(menu: Control, settings_path: String) -> void:
 	config.erase_section_key("melodies", "clef")
 	config.save(settings_path)
 	loaded.load_settings()
-	_expect(loaded.melody_kind == Exercises.Kind.PHRASE and loaded.intervals.profile == Intervals.Profile.EXACT
+	_expect(loaded.melody_kind == Exercises.Kind.PHRASE and loaded.intervals.exact_identification
 		and loaded.melody_length == 4 and loaded.melody_clef == Notes.Clef.TREBLE,
 		"0.5.0 settings retain previous selections and get length/clef defaults")
 	config.set_value("melodies", "kind", "unrecognized")

@@ -11,6 +11,7 @@ const PianoAudio := preload("res://scripts/piano_audio.gd")
 const Credits := preload("res://scripts/credits.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
 const Intervals := preload("res://scripts/interval_recognition.gd")
+const IntervalPreview := preload("res://scripts/interval_preview.gd")
 const Arpeggios := preload("res://scripts/arpeggios.gd")
 const MelodicReading := preload("res://scripts/melodic_reading.gd")
 const KeyTraining := preload("res://scripts/key_signature_training.gd")
@@ -67,11 +68,14 @@ var _naming_buttons: Array[Button]
 var _chord_buttons: Array[Button]
 var _exercise_buttons: Array[Button]
 var _clef_buttons: Array[Button]
+var _melody_choices: VBoxContainer
+var _melody_clef_section: VBoxContainer
+var _interval_settings_open := false
 var _interval_section: VBoxContainer
 var _interval_modes: Array[Button]
-var _interval_profiles: Array[Button]
-var _interval_detail: Label
 var _interval_targets: Array[CheckBox]
+var _interval_previews: Array[IntervalPreview]
+var _interval_exact: CheckBox
 var _interval_all_targets: Button
 var _arpeggio_section: VBoxContainer
 var _arpeggio_toggle: Button
@@ -348,12 +352,12 @@ func _build_chord_settings() -> void:
 func _build_melody_settings() -> void:
 	var page := _settings_pages[Settings.Mode.MELODIES]
 	page.add_theme_constant_override("separation", 22)
-	var exercises := _column(page, 10)
+	_melody_choices = _column(page, 10)
 	var exercise_group := ButtonGroup.new()
 	_exercise_buttons.resize(Exercises.Kind.size())
 	for choice: Array in MELODY_CHOICES:
 		var kind: Exercises.Kind = choice[0]
-		var button := _card(exercises, choice[1], choice[2], choice[3], false, true, true)
+		var button := _card(_melody_choices, choice[1], choice[2], choice[3], false, true, true)
 		button.button_group = exercise_group
 		button.pressed.connect(_select_exercise.bind(kind))
 		_exercise_buttons[kind] = button
@@ -362,7 +366,8 @@ func _build_melody_settings() -> void:
 	_build_arpeggio_settings(page)
 	_build_melodic_reading_settings(page)
 	_build_key_training_settings(page)
-	var clefs := _choice_row(_section(page, "Нотный ключ"))
+	_melody_clef_section = _section(page, "Нотный ключ")
+	var clefs := _choice_row(_melody_clef_section)
 	var clef_group := ButtonGroup.new()
 	for clef: Notes.Clef in Notes.Clef.values():
 		var button := _chip(clefs, "Скрипичный" if clef == Notes.Clef.TREBLE else "Басовый", clef_group)
@@ -381,18 +386,6 @@ func _build_interval_settings(page: VBoxContainer) -> void:
 		button.pressed.connect(_select_interval_mode.bind(mode))
 		_interval_modes.append(button)
 
-	var profile_section := _section(_interval_section, "Профиль", 24)
-	profile_section.add_theme_constant_override("separation", 7)
-	var profiles := ButtonGroup.new()
-	var profile_row := _choice_row(profile_section)
-	for profile: Intervals.Profile in Intervals.Profile.values():
-		var button := _melodic_chip(profile_row, Intervals.PROFILE_NAMES[profile], profiles, 24)
-		button.pressed.connect(_select_interval_profile.bind(profile))
-		_interval_profiles.append(button)
-	_interval_detail = _label("", 22, Style.SECTION)
-	_interval_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	profile_section.add_child(_interval_detail)
-
 	var target_header := _choice_row(_interval_section)
 	var target_label := _label("Что тренируем", 24, Style.SECTION, _style.strong_font)
 	target_label.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -400,25 +393,66 @@ func _build_interval_settings(page: VBoxContainer) -> void:
 	_interval_all_targets = _chip(target_header, "Все", null, 24)
 	_interval_all_targets.set_toggle_mode(false)
 	_interval_all_targets.size_flags_horizontal = SIZE_SHRINK_END
-	_interval_all_targets.custom_minimum_size = Vector2(115, 58)
+	_interval_all_targets.custom_minimum_size = Vector2(114, 100)
 	_interval_all_targets.pressed.connect(_select_all_interval_targets)
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 4)
+	grid.add_theme_constant_override("v_separation", 12)
 	_interval_section.add_child(grid)
-	for index in range(Intervals.TARGET_NAMES.size()):
-		var target := CheckBox.new()
-		target.text = Intervals.TARGET_NAMES[index]
-		target.custom_minimum_size.y = 82
-		target.size_flags_horizontal = SIZE_EXPAND_FILL
-		target.add_theme_font_size_override("font_size", 28)
-		target.add_theme_constant_override("h_separation", 12)
-		target.add_theme_icon_override("checked", _style.icon("checkbox_checked"))
-		target.add_theme_icon_override("unchecked", _style.icon("checkbox_unchecked"))
-		target.pressed.connect(_toggle_interval_target.bind(index + 2))
+	theme.set_type_variation(&"IntervalCard", &"CheckBox")
+	var card_colors := {
+		&"normal": [Color("#192329"), Style.LINE],
+		&"hover": [Color("#202e34"), Color("#435d63")],
+		&"pressed": [Color("#1c393d"), Color("#4b8587")],
+		&"hover_pressed": [Color("#234448"), Color("#639e9d")],
+		&"focus": [Color.TRANSPARENT, Color("#91d6d0")],
+	}
+	for state: StringName in card_colors:
+		var colors: Array = card_colors[state]
+		var box := Finish.flat(colors[0], colors[1], 19, 2)
+		box.set_content_margin_all(9)
+		theme.set_stylebox(state, &"IntervalCard", box)
+	theme.set_icon(&"checked", &"IntervalCard", _style.icon("checkbox_checked"))
+	theme.set_icon(&"unchecked", &"IntervalCard", _style.icon("checkbox_unchecked"))
+
+	for number in Intervals.NUMBERS:
+		var target := _interval_card(Intervals.TARGET_NAMES[number - 2])
+		var preview := IntervalPreview.new()
+		preview.size_flags_horizontal = SIZE_EXPAND_FILL
+		preview.mouse_filter = MOUSE_FILTER_IGNORE
+		var row := target.get_child(0) as HBoxContainer
+		row.add_child(preview)
+		_interval_previews.append(preview)
+		target.pressed.connect(_toggle_interval_target.bind(number))
 		grid.add_child(target)
 		_interval_targets.append(target)
+	_interval_exact = _interval_card("Точное определение")
+	_interval_exact.pressed.connect(_toggle_interval_exact)
+	grid.add_child(_interval_exact)
+
+
+func _interval_card(caption: String) -> CheckBox:
+	var card := CheckBox.new()
+	card.theme_type_variation = &"IntervalCard"
+	card.accessibility_name = caption
+	card.size_flags_horizontal = SIZE_EXPAND_FILL
+	card.custom_minimum_size.y = 114
+	var row := HBoxContainer.new()
+	row.mouse_filter = MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 5)
+	card.add_child(row)
+	row.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	row.offset_left = 57
+	row.offset_right = -12
+	var label := _label(caption, 27, Style.INK, _style.strong_font)
+	label.size_flags_horizontal = SIZE_EXPAND_FILL
+	label.size_flags_stretch_ratio = 1.15
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.mouse_filter = MOUSE_FILTER_IGNORE
+	row.add_child(label)
+	return card
 
 
 func _build_arpeggio_settings(page: VBoxContainer) -> void:
@@ -803,8 +837,6 @@ func _select_mode(mode: Settings.Mode) -> void:
 	_set_settings_visible(true)
 	if mode == Settings.Mode.MELODIES and preferences.melody_kind == Exercises.Kind.PHRASE:
 		_reveal_melodic_control(_clef_buttons[0])
-	elif mode == Settings.Mode.MELODIES and preferences.melody_kind == Exercises.Kind.INTERVAL:
-		_reveal_interval_settings()
 	else:
 		_scroll.set_deferred("scroll_vertical", 0)
 
@@ -814,7 +846,7 @@ func _set_settings_visible(active: bool) -> void:
 	_home_scroll.visible = not active
 	_scroll.visible = active
 	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if staff_settings else ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	_start.visible = active
+	_start.visible = active and _can_start_selected_exercise()
 	_melodic_status.visible = active and preferences.mode == Settings.Mode.MELODIES and _start.disabled
 	_title.visible = not active or staff_settings
 	_brand_mark.visible = not active
@@ -842,6 +874,10 @@ func _set_settings_visible(active: bool) -> void:
 func close_settings() -> bool:
 	if not _scroll.visible:
 		return false
+	if _interval_settings_open:
+		_show_interval_settings(false)
+		_scroll.ensure_control_visible.call_deferred(_exercise_buttons[Exercises.Kind.INTERVAL])
+		return true
 	_melodic_key_toggle.button_pressed = false
 	_melodic_expand.button_pressed = false
 	_arpeggio_toggle.button_pressed = false
@@ -874,6 +910,9 @@ func _select_exercise(kind: Exercises.Kind) -> void:
 		_melodic_key_toggle.button_pressed = false
 		_melodic_expand.button_pressed = false
 	preferences.melody_kind = kind
+	if kind == Exercises.Kind.INTERVAL:
+		_show_interval_settings(true)
+		return
 	_changed()
 	if kind == Exercises.Kind.KEY_SIGNATURES:
 		_scroll.ensure_control_visible.call_deferred(_key_training_buttons[preferences.melody_key_training])
@@ -881,14 +920,20 @@ func _select_exercise(kind: Exercises.Kind) -> void:
 		_reveal_melodic_control(_clef_buttons[0])
 	elif kind == Exercises.Kind.ARPEGGIO:
 		_reveal_arpeggio_control(_clef_buttons[0])
-	elif kind == Exercises.Kind.INTERVAL:
-		_reveal_interval_settings()
 
 
-func _reveal_interval_settings() -> void:
-	await get_tree().process_frame
-	if _interval_section.is_visible_in_tree() and preferences.melody_kind == Exercises.Kind.INTERVAL:
-		_scroll.ensure_control_visible(_clef_buttons[0])
+func _show_interval_settings(open: bool) -> void:
+	_interval_settings_open = open
+	_headline.text = _exercise_buttons[Exercises.Kind.INTERVAL].accessibility_name if open else MODE_TITLES[Settings.Mode.MELODIES]
+	_headline.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if open else TextServer.AUTOWRAP_OFF
+	_headline.add_theme_font_size_override("font_size", 34 if open else 38)
+	_melody_choices.visible = not open
+	_changed()
+	_scroll.set_deferred("scroll_vertical", 0)
+
+
+func _can_start_selected_exercise() -> bool:
+	return preferences.mode != Settings.Mode.MELODIES or preferences.melody_kind != Exercises.Kind.INTERVAL or _interval_settings_open
 
 
 func _reveal_arpeggio_control(control: Control) -> void:
@@ -1025,8 +1070,8 @@ func _select_major_key(signature: int) -> void:
 	_changed()
 
 
-func _select_interval_profile(profile: Intervals.Profile) -> void:
-	preferences.intervals.select_profile(profile)
+func _toggle_interval_exact() -> void:
+	preferences.intervals.exact_identification = _interval_exact.button_pressed
 	_changed()
 
 
@@ -1041,8 +1086,7 @@ func _toggle_interval_target(number: int) -> void:
 
 
 func _select_all_interval_targets() -> void:
-	var config := preferences.intervals
-	config.set_selection(config.numbers())
+	preferences.intervals.set_selection(Intervals.NUMBERS)
 	_changed()
 
 
@@ -1097,7 +1141,9 @@ func _refresh() -> void:
 		_set_card_selected(_chord_buttons[index], (preferences.chord_mask & (1 << index)) != 0)
 	for index in range(_exercise_buttons.size()):
 		_set_card_selected(_exercise_buttons[index], index == preferences.melody_kind)
-	_interval_section.visible = preferences.melody_kind == Exercises.Kind.INTERVAL
+	_interval_section.visible = _interval_settings_open
+	_melody_clef_section.visible = preferences.melody_kind != Exercises.Kind.INTERVAL or _interval_settings_open
+	_start.visible = _scroll.visible and _can_start_selected_exercise()
 	_arpeggio_section.visible = preferences.melody_kind == Exercises.Kind.ARPEGGIO
 	_melodic_section.visible = preferences.melody_kind == Exercises.Kind.PHRASE
 	var clef := preferences.melody_clef
@@ -1119,14 +1165,14 @@ func _refresh() -> void:
 func _refresh_intervals() -> void:
 	var config := preferences.intervals
 	_select_one(_interval_modes, config.mode)
-	_select_one(_interval_profiles, config.profile)
-	_interval_detail.text = Intervals.PROFILE_DETAILS[config.profile]
-	var numbers := config.numbers()
+	_interval_exact.set_pressed_no_signal(config.exact_identification)
 	for index in range(_interval_targets.size()):
-		var number := index + 2
-		var target := _interval_targets[index]
-		target.visible = number in numbers
-		target.set_pressed_no_signal(number in config.selected_numbers)
+		var number := Intervals.NUMBERS[index]
+		_interval_targets[index].set_pressed_no_signal(number in config.selected_numbers)
+		var preview := _interval_previews[index]
+		if preview.lower == null or preview.lower.clef != config.clef:
+			var pitches := IntervalPreview.example_pitches(config.clef, number)
+			preview.set_pitches(pitches[0], pitches[1])
 
 
 func _refresh_arpeggios() -> void:

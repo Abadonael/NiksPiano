@@ -208,7 +208,7 @@ func _layout_recognition(bounds: Rect2, inset: float, header: float) -> void:
 	_feedback.size = Vector2(answer_width, feedback_height)
 
 	var count := _practice.choices().size()
-	var exact := _practice._profile == Intervals.Profile.EXACT
+	var exact := _practice.exact_identification
 	var columns := 2 if exact else 4
 	var width_limit := 340.0 if exact else 224.0
 	var row_height := height * 0.138

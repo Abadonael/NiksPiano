@@ -17,10 +17,10 @@ const MELODIC_READING_VERSION := 1
 const MELODIC_READING_SECTION := "melodic_reading"
 const ARPEGGIO_SECTION := "arpeggios"
 const INTERVAL_SECTION := "interval_recognition"
-const INTERVAL_VERSION := 1
-# Persisted 0.7.12 enum: CLOSE, THROUGH_FIFTH, THROUGH_OCTAVE, EXACT.
-const LEGACY_INTERVAL_PROFILES := [Intervals.Profile.THROUGH_FIFTH, Intervals.Profile.THROUGH_FIFTH,
-	Intervals.Profile.THROUGH_OCTAVE, Intervals.Profile.EXACT]
+const INTERVAL_VERSION := 2
+const INTERVAL_0712_WIDE := [2, 3] # Through octave, exact.
+const INTERVAL_0712_EXACT := 3
+const INTERVAL_0713_EXACT := 2
 const DEFAULT_STAFF_OCTAVES := 1 << 4
 const DEFAULT_STAFF_CLEFS := 1 << Notes.Clef.TREBLE
 const LEGACY_OCTAVES := [4, 5, 2, 3]
@@ -119,18 +119,24 @@ func load_settings() -> void:
 
 
 func _load_intervals(config: ConfigFile) -> void:
-	var profile: Variant = config.get_value(INTERVAL_SECTION, "profile", 0)
+	intervals = Intervals.Configuration.new()
+	var version: Variant = config.get_value(INTERVAL_SECTION, "version", 0)
+	if version not in [0, 1, INTERVAL_VERSION]:
+		return
 	var mode: Variant = config.get_value(INTERVAL_SECTION, "mode", Intervals.Mode.RECOGNITION)
 	var selection: Variant = config.get_value(INTERVAL_SECTION, "selected_numbers", [])
-	if config.get_value(INTERVAL_SECTION, "version", 0) == 0:
-		profile = (LEGACY_INTERVAL_PROFILES[profile] if profile is int and profile in range(LEGACY_INTERVAL_PROFILES.size())
-			else Intervals.Profile.THROUGH_FIFTH)
-		selection = [config.get_value(INTERVAL_SECTION, "focus", 0)]
+	var exact: Variant = config.get_value(INTERVAL_SECTION, "exact_identification", false)
+	if version in [0, 1]:
+		var profile: Variant = config.get_value(INTERVAL_SECTION, "profile", 0)
+		exact = profile is int and profile == (INTERVAL_0712_EXACT if version == 0 else INTERVAL_0713_EXACT)
+		if version == 0:
+			var allowed := Intervals.NUMBERS if profile in INTERVAL_0712_WIDE else Intervals.DEFAULT_NUMBERS
+			var focus: Variant = config.get_value(INTERVAL_SECTION, "focus", 0)
+			selection = [focus] if focus is int and focus in allowed else allowed
 	# The old clef was shared by several exercises. Migrate it when it belonged to Interval practice.
 	var default_clef := melody_clef if melody_kind == Exercises.Kind.INTERVAL else Notes.Clef.TREBLE
 	var clef: Variant = config.get_value(INTERVAL_SECTION, "clef", default_clef)
-	intervals.profile = (profile as Intervals.Profile if profile is int and profile in Intervals.Profile.values()
-		else Intervals.Profile.THROUGH_FIFTH)
+	intervals.exact_identification = exact if exact is bool else false
 	intervals.mode = mode as Intervals.Mode if mode is int and mode in Intervals.Mode.values() else Intervals.Mode.RECOGNITION
 	intervals.set_selection(selection if selection is Array else [])
 	intervals.clef = clef as Notes.Clef if clef is int and clef in Notes.Clef.values() else default_clef
@@ -326,11 +332,15 @@ func save() -> void:
 	config.set_value("melodies", "order_limit", melody_order_limit)
 	config.set_value("melodies", "major_signature", melody_major_signature)
 	config.set_value("melodies", "key_reading", melody_key_reading)
-	config.set_value(INTERVAL_SECTION, "version", INTERVAL_VERSION)
-	config.set_value(INTERVAL_SECTION, "mode", intervals.mode)
-	config.set_value(INTERVAL_SECTION, "profile", intervals.profile)
-	config.set_value(INTERVAL_SECTION, "selected_numbers", intervals.selected_numbers)
-	config.set_value(INTERVAL_SECTION, "clef", intervals.clef)
+	if config.get_value(INTERVAL_SECTION, "version", 0) in [0, 1, INTERVAL_VERSION]:
+		config.set_value(INTERVAL_SECTION, "version", INTERVAL_VERSION)
+		config.set_value(INTERVAL_SECTION, "mode", intervals.mode)
+		config.set_value(INTERVAL_SECTION, "exact_identification", intervals.exact_identification)
+		config.set_value(INTERVAL_SECTION, "selected_numbers", intervals.selected_numbers)
+		config.set_value(INTERVAL_SECTION, "clef", intervals.clef)
+		for obsolete in ["profile", "focus"]:
+			if config.has_section_key(INTERVAL_SECTION, obsolete):
+				config.erase_section_key(INTERVAL_SECTION, obsolete)
 	config.set_value(ARPEGGIO_SECTION, "chord", arpeggios.chord_symbol)
 	config.set_value(ARPEGGIO_SECTION, "position", arpeggios.position)
 	config.set_value(ARPEGGIO_SECTION, "movement", arpeggios.movement)
