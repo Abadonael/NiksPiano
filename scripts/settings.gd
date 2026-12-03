@@ -5,6 +5,7 @@ const Chords := preload("res://scripts/chords.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
 const Intervals := preload("res://scripts/interval_recognition.gd")
 const Arpeggios := preload("res://scripts/arpeggios.gd")
+const Triads := preload("res://scripts/triad_training.gd")
 const MelodicReading := preload("res://scripts/melodic_reading.gd")
 const KeyTraining := preload("res://scripts/key_signature_training.gd")
 const KeyReading := preload("res://scripts/key_signature_reading.gd")
@@ -16,6 +17,7 @@ const STAFF_VERSION := 2
 const MELODIC_READING_VERSION := 1
 const MELODIC_READING_SECTION := "melodic_reading"
 const ARPEGGIO_SECTION := "arpeggios"
+const CHORD_TRAINING_SECTION := "chord_training"
 const INTERVAL_SECTION := "interval_recognition"
 const INTERVAL_VERSION := 2
 const INTERVAL_0712_WIDE := [2, 3] # Through octave, exact.
@@ -32,6 +34,7 @@ var staff_octaves := DEFAULT_STAFF_OCTAVES
 var staff_clefs := DEFAULT_STAFF_CLEFS
 var staff_reach := Notes.Reach.STAFF
 var chord_mask := Chords.DEFAULT_GROUPS
+var chord_training := Triads.Configuration.new()
 var sound_enabled := true
 var free_locked := true
 var free_zoom := 1.0
@@ -81,6 +84,7 @@ func load_settings() -> void:
 	sound_enabled = sound if sound is bool else true
 	_load_staff(config)
 	chord_mask = _load_mask(config, "chord_mask", Chords.ALL_GROUPS, Chords.DEFAULT_GROUPS)
+	_load_chord_training(config)
 	var locked: Variant = config.get_value("free_piano", "locked", true)
 	free_locked = locked if locked is bool else true
 	free_zoom = _free_number(config, "zoom", 1.0, 0.01, 100.0)
@@ -116,6 +120,22 @@ func load_settings() -> void:
 	circle_minor = minor if minor is bool else false
 	var by_measure: Variant = config.get_value("harmony", "by_measure", true)
 	harmony_by_measure = by_measure if by_measure is bool else true
+
+
+func _load_chord_training(config: ConfigFile) -> void:
+	chord_training = Triads.Configuration.new()
+	var exercise: Variant = config.get_value(CHORD_TRAINING_SECTION, "exercise", Triads.Mode.KEYS)
+	var symbol: Variant = config.get_value(CHORD_TRAINING_SECTION, "chord", "C")
+	var mixed: Variant = config.get_value(CHORD_TRAINING_SECTION, "mixed_chords", false)
+	var clef: Variant = config.get_value(CHORD_TRAINING_SECTION, "clef", Notes.Clef.TREBLE)
+	if exercise is int and exercise in Triads.Mode.values():
+		chord_training.mode = exercise as Triads.Mode
+	if symbol is String and Arpeggios.chord_by_symbol(symbol) != null:
+		chord_training.chord_symbol = symbol
+	if mixed is bool:
+		chord_training.mixed_chords = mixed
+	if clef is int and clef in Notes.Clef.values():
+		chord_training.clef = clef as Notes.Clef
 
 
 func _load_intervals(config: ConfigFile) -> void:
@@ -313,6 +333,10 @@ func save() -> void:
 	config.set_value("menu", "mode", mode)
 	config.set_value("menu", "letter_names", letter_names)
 	config.set_value("menu", "chord_mask", chord_mask)
+	config.set_value(CHORD_TRAINING_SECTION, "exercise", chord_training.mode)
+	config.set_value(CHORD_TRAINING_SECTION, "chord", chord_training.chord_symbol)
+	config.set_value(CHORD_TRAINING_SECTION, "mixed_chords", chord_training.mixed_chords)
+	config.set_value(CHORD_TRAINING_SECTION, "clef", chord_training.clef)
 	config.set_value("menu", "sound_enabled", sound_enabled)
 	config.set_value("staff", "version", STAFF_VERSION)
 	config.set_value("staff", "octaves", staff_octaves)

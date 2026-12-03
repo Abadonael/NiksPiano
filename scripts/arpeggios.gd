@@ -121,17 +121,13 @@ static func build_figure(chord: Chords.Triad, position: Position, movement: Move
 		return null
 	var first := Exercises.first_midi(clef)
 	var end := first + Exercises.KEYBOARD_SIZE
-	var voicing := chord.root_position(first)
-	for _tone in range(position):
-		voicing.append(voicing.pop_front() + Chords.PITCH_CLASSES)
-	voicing.append(voicing.front() + Chords.PITCH_CLASSES)
 	# Shift the entire voicing by an octave and accept only a placement that fits.
 	for shift in range(-Chords.PITCH_CLASSES, Exercises.KEYBOARD_SIZE, Chords.PITCH_CLASSES):
-		if voicing.front() + shift < first or voicing.back() + shift >= end:
+		var tones := spelled_voicing(chord, position, first + shift)
+		var bass := tones[0]
+		if bass.midi < first or bass.midi + Chords.PITCH_CLASSES >= end:
 			continue
-		var tones: Array[Exercises.SpelledNote] = []
-		for i in range(voicing.size()):
-			tones.append(Exercises.SpelledNote.new(voicing[i] + shift, _letter_at(chord, (position + i) % 3)))
+		tones.append(Exercises.SpelledNote.new(bass.midi + Chords.PITCH_CLASSES, bass.letter))
 		if movement == Movement.DOWN:
 			tones.reverse()
 		var figure := Figure.new(chord, position, movement, clef)
@@ -148,6 +144,16 @@ static func build_figure(chord: Chords.Triad, position: Position, movement: Move
 		assert(Exercises.is_valid(figure))
 		return figure
 	return null
+
+
+static func spelled_voicing(chord: Chords.Triad, position: Position, first_octave_c: int) -> Array[Exercises.SpelledNote]:
+	var pitches := chord.root_position(first_octave_c)
+	for _tone in range(position):
+		pitches.append(pitches.pop_front() + Chords.PITCH_CLASSES)
+	var tones: Array[Exercises.SpelledNote] = []
+	for index in range(pitches.size()):
+		tones.append(Exercises.SpelledNote.new(pitches[index], _letter_at(chord, (position + index) % 3)))
+	return tones
 
 
 static func _letter_at(chord: Chords.Triad, tone: int) -> int:

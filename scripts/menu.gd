@@ -6,6 +6,7 @@ const Finish := preload("res://scripts/finish.gd")
 const Style := preload("res://scripts/workspace_style.gd")
 const Notes := preload("res://scripts/notes.gd")
 const Chords := preload("res://scripts/chords.gd")
+const Triads := preload("res://scripts/triad_training.gd")
 const Settings := preload("res://scripts/settings.gd")
 const PianoAudio := preload("res://scripts/piano_audio.gd")
 const Credits := preload("res://scripts/credits.gd")
@@ -66,6 +67,17 @@ var _staff_start_styles: Dictionary[StringName, StyleBoxFlat]
 var _header_rule: HSeparator
 var _naming_buttons: Array[Button]
 var _chord_buttons: Array[Button]
+var _chord_exercises: Array[Button]
+var _chord_material_section: VBoxContainer
+var _chord_material: Array[Button]
+var _chord_picker: VBoxContainer
+var _chord_picker_toggle: Button
+var _chord_picker_options: VBoxContainer
+var _chord_quality: Array[Button]
+var _chord_roots: Array[Button]
+var _chord_clef_section: VBoxContainer
+var _chord_clefs: Array[Button]
+var _chord_group_heading: Label
 var _exercise_buttons: Array[Button]
 var _clef_buttons: Array[Button]
 var _melody_choices: VBoxContainer
@@ -342,7 +354,32 @@ func _build_name_settings() -> void:
 
 
 func _build_chord_settings() -> void:
-	var groups := _section(_settings_pages[Settings.Mode.CHORDS], "Группы аккордов")
+	var page := _settings_pages[Settings.Mode.CHORDS]
+	page.add_theme_constant_override("separation", 20)
+	var exercises := _section(page, "Упражнение")
+	var exercise_group := ButtonGroup.new()
+	for pair in [range(2), range(2, 4)]:
+		var row := _choice_row(exercises)
+		for mode: Triads.Mode in pair:
+			var button := _melodic_chip(row, Triads.MODE_NAMES[mode], exercise_group, 28)
+			button.pressed.connect(_select_chord_exercise.bind(mode))
+			_chord_exercises.append(button)
+
+	_chord_material_section = _section(page, "Материал")
+	_chord_material = _arpeggio_choices(_chord_material_section, Arpeggios.CHORD_MODES, _select_chord_material, 100)
+	_chord_picker = _column(_chord_material_section, 8)
+	_chord_picker_toggle = _melodic_chip(_chord_picker, "", null, 27)
+	_chord_picker_toggle.toggled.connect(_toggle_chord_picker)
+	_chord_picker_options = _column(_chord_picker, 8)
+	_chord_picker_options.hide()
+	_chord_quality = _arpeggio_choices(_chord_picker_options, ["Мажор", "Минор"], _select_chord_quality, 100)
+	_chord_roots = _build_chord_roots(_chord_picker_options, _select_chord_root, 100, 8)
+
+	_chord_clef_section = _section(page, "Нотный ключ")
+	_chord_clefs = _arpeggio_choices(_chord_clef_section, Notes.CLEF_NAMES, _select_chord_clef, 100)
+
+	var groups := _section(page, "Группы аккордов")
+	_chord_group_heading = groups.get_child(0) as Label
 	for index in range(Chords.GROUPS.size()):
 		var button := _card(groups, Chords.GROUP_TITLES[index], ", ".join(Chords.GROUPS[index]), "chords", false, true)
 		button.pressed.connect(_toggle_chord_group.bind(index))
@@ -483,14 +520,7 @@ func _build_arpeggio_settings(page: VBoxContainer) -> void:
 	_arpeggio_picker = _column(section, 8)
 	_arpeggio_picker.hide()
 	_arpeggio_quality = _arpeggio_choices(_arpeggio_picker, ["Мажор", "Минор"], _select_arpeggio_quality)
-	var root_group := ButtonGroup.new()
-	for span in range(2):
-		var roots := _choice_row(_arpeggio_picker)
-		for pitch in range(span * 6, span * 6 + 6):
-			var button := _melodic_chip(roots, "", root_group, 27)
-			button.custom_minimum_size.y = 64
-			button.pressed.connect(_select_arpeggio_root.bind(pitch))
-			_arpeggio_roots.append(button)
+	_arpeggio_roots = _build_chord_roots(_arpeggio_picker, _select_arpeggio_root)
 
 	_arpeggio_positions = _arpeggio_choices(_arpeggio_setting("Положение"), Arpeggios.POSITION_NAMES, _select_arpeggio_position)
 	_arpeggio_movements = _arpeggio_choices(_arpeggio_setting("Движение"), Arpeggios.MOVEMENT_NAMES, _select_arpeggio_movement)
@@ -500,19 +530,33 @@ func _build_arpeggio_settings(page: VBoxContainer) -> void:
 		_arpeggio_movements[index].size_flags_stretch_ratio = 0.76
 
 
+static func _build_chord_roots(picker: Container, select_root: Callable, height := 64, gap := 12) -> Array[Button]:
+	var buttons: Array[Button] = []
+	var root_group := ButtonGroup.new()
+	for span in range(2):
+		var row := _choice_row(picker)
+		row.add_theme_constant_override("separation", gap)
+		for pitch in range(span * 6, span * 6 + 6):
+			var button := _melodic_chip(row, "", root_group, 27)
+			button.custom_minimum_size.y = height
+			button.pressed.connect(select_root.bind(pitch))
+			buttons.append(button)
+	return buttons
+
+
 func _arpeggio_setting(caption: String) -> VBoxContainer:
 	var section := _section(_arpeggio_section, caption)
 	section.add_theme_constant_override("separation", 8)
 	return section
 
 
-static func _arpeggio_choices(section: Container, captions: Array, action: Callable) -> Array[Button]:
+static func _arpeggio_choices(section: Container, captions: Array, action: Callable, height := 74) -> Array[Button]:
 	var choices: Array[Button] = []
 	var row := _choice_row(section)
 	var group := ButtonGroup.new()
 	for caption: String in captions:
 		var button := _melodic_chip(row, caption, group, 24)
-		button.custom_minimum_size.y = 74
+		button.custom_minimum_size.y = height
 		button.pressed.connect(action.bind(choices.size()))
 		choices.append(button)
 	return choices
@@ -845,7 +889,8 @@ func _set_settings_visible(active: bool) -> void:
 	var staff_settings := active and preferences.mode == Settings.Mode.STAFF
 	_home_scroll.visible = not active
 	_scroll.visible = active
-	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if staff_settings else ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	var scroll_settings := staff_settings or (active and preferences.mode == Settings.Mode.CHORDS)
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if scroll_settings else ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	_start.visible = active and _can_start_selected_exercise()
 	_melodic_status.visible = active and preferences.mode == Settings.Mode.MELODIES and _start.disabled
 	_title.visible = not active or staff_settings
@@ -1126,6 +1171,42 @@ func _toggle_chord_group(index: int) -> void:
 	_changed()
 
 
+func _select_chord_exercise(mode: Triads.Mode) -> void:
+	preferences.chord_training.mode = mode
+	_chord_picker_toggle.button_pressed = false
+	_changed()
+
+
+func _select_chord_material(material: int) -> void:
+	preferences.chord_training.mixed_chords = material == 1
+	_chord_picker_toggle.button_pressed = false
+	_changed()
+
+
+func _select_chord_clef(clef: Notes.Clef) -> void:
+	preferences.chord_training.clef = clef
+	_changed()
+
+
+func _toggle_chord_picker(expanded: bool) -> void:
+	_chord_picker_options.visible = expanded
+	_refresh_chord_picker()
+	if expanded:
+		_scroll.ensure_control_visible.call_deferred(_chord_roots[-1])
+
+
+func _select_chord_quality(quality: int) -> void:
+	var chord := Arpeggios.chord_by_symbol(preferences.chord_training.chord_symbol)
+	preferences.chord_training.chord_symbol = Arpeggios.chord_by_root(chord.root, quality == 1).symbol
+	_changed()
+
+
+func _select_chord_root(root: int) -> void:
+	var minor := preferences.chord_training.chord_symbol.ends_with("m")
+	preferences.chord_training.chord_symbol = Arpeggios.chord_by_root(root, minor).symbol
+	_changed()
+
+
 func _changed() -> void:
 	preferences.save()
 	_refresh()
@@ -1137,8 +1218,7 @@ func _refresh() -> void:
 		_refresh_staff()
 	else:
 		_start.disabled = false
-	for index in range(_chord_buttons.size()):
-		_set_card_selected(_chord_buttons[index], (preferences.chord_mask & (1 << index)) != 0)
+	_refresh_chord_training()
 	for index in range(_exercise_buttons.size()):
 		_set_card_selected(_exercise_buttons[index], index == preferences.melody_kind)
 	_interval_section.visible = _interval_settings_open
@@ -1162,6 +1242,30 @@ func _refresh() -> void:
 	_refresh_key_training()
 
 
+func _refresh_chord_training() -> void:
+	var config := preferences.chord_training
+	_select_one(_chord_exercises, config.mode)
+	_chord_clef_section.visible = config.mode != Triads.Mode.KEYS
+	_select_one(_chord_clefs, config.clef)
+	_chord_material_section.visible = config.mode in [Triads.Mode.CONSTRUCTION, Triads.Mode.INVERSIONS]
+	_select_one(_chord_material, int(config.mixed_chords))
+	_chord_picker.visible = not config.mixed_chords
+	_chord_group_heading.text = "Группы для смешанных заданий" if _chord_material_section.visible and _chord_picker.visible else "Группы аккордов"
+	_refresh_chord_picker()
+	for index in range(_chord_buttons.size()):
+		_set_card_selected(_chord_buttons[index], (preferences.chord_mask & (1 << index)) != 0)
+
+
+func _refresh_chord_picker() -> void:
+	var chord := Arpeggios.chord_by_symbol(preferences.chord_training.chord_symbol)
+	var minor := chord.symbol.ends_with("m")
+	var caption := "%s · %s" % [Triads.symbol(chord), Arpeggios.chord_name(chord).get_slice(" · ", 1)]
+	_chord_picker_toggle.accessibility_name = caption
+	_chord_picker_toggle.text = caption + ("  ▴" if _chord_picker_options.visible else "  ▾")
+	_refresh_chord_roots(_chord_roots, chord.root, minor)
+	_select_one(_chord_quality, int(minor))
+
+
 func _refresh_intervals() -> void:
 	var config := preferences.intervals
 	_select_one(_interval_modes, config.mode)
@@ -1183,13 +1287,17 @@ func _refresh_arpeggios() -> void:
 	_arpeggio_notes.text = Arpeggios.note_names(chord)
 	_arpeggio_toggle.accessibility_name = _arpeggio_chord_name.text
 	_arpeggio_toggle.accessibility_description = _arpeggio_notes.text
-	for pitch in range(_arpeggio_roots.size()):
-		_arpeggio_roots[pitch].text = Arpeggios.root_name(Arpeggios.chord_by_root(pitch, minor))
-	_select_one(_arpeggio_roots, chord.root)
+	_refresh_chord_roots(_arpeggio_roots, chord.root, minor)
 	_select_one(_arpeggio_quality, int(minor))
 	_select_one(_arpeggio_positions, config.position)
 	_select_one(_arpeggio_movements, config.movement)
 	_select_one(_arpeggio_chord_modes, int(config.mixed_chords))
+
+
+static func _refresh_chord_roots(buttons: Array[Button], root: int, minor: bool) -> void:
+	for pitch in range(buttons.size()):
+		buttons[pitch].text = Arpeggios.root_name(Arpeggios.chord_by_root(pitch, minor))
+	_select_one(buttons, root)
 
 
 func _refresh_melodic_reading() -> void:

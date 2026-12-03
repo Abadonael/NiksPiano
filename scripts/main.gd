@@ -4,6 +4,8 @@ const Settings := preload("res://scripts/settings.gd")
 const Menu := preload("res://scripts/menu.gd")
 const Game := preload("res://scripts/game.gd")
 const ChordGame := preload("res://scripts/chord_game.gd")
+const TriadGame := preload("res://scripts/triad_game.gd")
+const Triads := preload("res://scripts/triad_training.gd")
 const MelodyGame := preload("res://scripts/melody_game.gd")
 const IntervalGame := preload("res://scripts/interval_game.gd")
 const MelodyExercises := preload("res://scripts/melody_exercises.gd")
@@ -22,6 +24,7 @@ var _audio: PianoAudio
 var _menu: Menu
 var _game: Game
 var _chord_game: ChordGame
+var _triad_game: TriadGame
 var _melody_game: MelodyGame
 var _interval_game: IntervalGame
 var _circle: CircleExplorer
@@ -78,6 +81,13 @@ func _ready() -> void:
 	_chord_game.hide()
 	add_child(_chord_game)
 	_chord_game.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_triad_game = TriadGame.new()
+	_triad_game.name = "TriadGame"
+	_triad_game.audio = _audio
+	_triad_game.menu_requested.connect(_show_menu)
+	_triad_game.hide()
+	add_child(_triad_game)
+	_triad_game.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_melody_game = MelodyGame.new()
 	_melody_game.name = "MelodyGame"
 	_melody_game.audio = _audio
@@ -171,8 +181,12 @@ func _show_game() -> void:
 		return
 	if preferences.mode == Settings.Mode.CHORDS:
 		_set_landscape(true)
-		_chord_game.start(preferences.chord_mask)
-		_chord_game.show()
+		if preferences.chord_training.mode == Triads.Mode.KEYS:
+			_chord_game.start(preferences.chord_mask)
+			_chord_game.show()
+		else:
+			_triad_game.start(preferences.chord_training, preferences.chord_mask)
+			_triad_game.show()
 		return
 	if preferences.mode == Settings.Mode.MELODIES:
 		_set_landscape(true)
@@ -204,6 +218,10 @@ func _show_menu() -> void:
 	elif _chord_game.visible:
 		_chord_game.stop()
 		_chord_game.hide()
+		_set_landscape(false)
+	elif _triad_game.visible:
+		_triad_game.stop()
+		_triad_game.hide()
 		_set_landscape(false)
 	elif _melody_game.visible:
 		_melody_game.stop()
