@@ -13,6 +13,7 @@ const Settings := preload("res://scripts/settings.gd")
 const PianoAudio := preload("res://scripts/piano_audio.gd")
 const Credits := preload("res://scripts/credits.gd")
 const MidiBridge := preload("res://scripts/midi_input.gd")
+const Event := preload("res://scripts/musical_event.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
 const Intervals := preload("res://scripts/interval_recognition.gd")
 const IntervalPreview := preload("res://scripts/interval_preview.gd")
@@ -61,6 +62,8 @@ var _back: Button
 var _credits: Credits
 var _midi_entry: Button
 var _midi_detail: Label
+var _midi_reconnect: Button
+var _midi_notice: Label
 var _home_scroll: ScrollContainer
 var _scroll: ScrollContainer
 var _settings_pages: Dictionary[Settings.Mode, VBoxContainer]
@@ -192,6 +195,8 @@ func _ready() -> void:
 	_credits.closed.connect(close_credits)
 	_credits.midi_diagnostics_requested.connect(func() -> void: midi_diagnostics_requested.emit())
 	_midi.connection_changed.connect(_refresh_midi_entry.unbind(3))
+	_midi.quick_reconnect_changed.connect(_refresh_midi_entry)
+	_midi.input_source_changed.connect(_refresh_midi_entry)
 	_refresh_midi_entry()
 
 	resized.connect(_layout)
@@ -261,16 +266,47 @@ func _build_home(home: VBoxContainer) -> void:
 	var tools := _section(home, "Инструменты")
 	tools.name = "Instruments"
 	_add_mode(tools, Settings.Mode.FREE_PIANO)
-	_midi_entry = _card(tools, "MIDI-клавиатура", "Подключить инструмент", "piano", false, false, true)
+	var midi_row := HBoxContainer.new()
+	midi_row.add_theme_constant_override("separation", 12)
+	tools.add_child(midi_row)
+	_midi_entry = _card(midi_row, "MIDI-клавиатура", "Подключить инструмент", "piano", false, false, true)
 	_midi_entry.name = "MidiKeyboard"
 	_midi_entry.custom_minimum_size.y = 108
 	_midi_detail = _midi_entry.find_child("CardDetail", true, false) as Label
+	_midi_detail.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_midi_detail.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_midi_entry.pressed.connect(func() -> void: midi_requested.emit())
+	_midi_reconnect = _header_action("MidiReconnect", "Переподключить MIDI-клавиатуру", "reconnect")
+	_midi_reconnect.custom_minimum_size.x = 108
+	midi_row.add_child(_midi_reconnect)
+	_midi_reconnect.pressed.connect(_midi.reconnect_last_device)
+	_midi_notice = _label("", 23, Style.MUTED)
+	_midi_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tools.add_child(_midi_notice)
 
 
 func _refresh_midi_entry() -> void:
-	_midi_detail.text = "%s · Подключено" % _midi.device_name if _midi.is_device_connected() else "Подключить инструмент"
+	var remembered := preferences.remembered_midi_name
+	var connected := _midi.is_device_connected()
+	var connecting := _midi.is_reconnecting() or _midi.state == "connecting"
+	if connected:
+		_midi_detail.text = "%s · Подключено" % _midi.device_name
+	elif connecting:
+		_midi_detail.text = "Подключение…"
+	elif not remembered.is_empty():
+		_midi_detail.text = "%s · Не подключено" % remembered
+	else:
+		_midi_detail.text = "Подключить инструмент"
 	_midi_entry.accessibility_description = _midi_detail.text
+	_midi_reconnect.visible = not remembered.is_empty()
+	_midi_reconnect.disabled = connecting or (connected and preferences.input_source == Event.Source.MIDI)
+	_midi_reconnect.accessibility_name = "Использовать подключённую MIDI-клавиатуру" if connected else "Переподключить MIDI-клавиатуру"
+	_midi_reconnect.accessibility_description = remembered
+	_midi_reconnect.tooltip_text = _midi_reconnect.accessibility_name
+	_midi_notice.visible = not _midi.quick_notice.is_empty() and not connected and not connecting
+	if _midi_notice.visible:
+		_midi_notice.text = MidiBridge.RECONNECT_MESSAGES.get(_midi.quick_notice.get_slice(":", 0),
+			"Подключиться не удалось. Повтори попытку или открой список MIDI.")
 
 
 func _add_mode(parent: Container, mode: Settings.Mode, tile := false) -> void:

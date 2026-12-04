@@ -7,8 +7,24 @@ signal permission_changed
 signal scan_changed
 signal device_disconnected(reason: String)
 signal recoverable_error(reason: String)
+signal quick_reconnect_changed
+signal input_source_changed
 
 const PLUGIN := "NiksBluetoothMidi"
+const Settings := preload("res://scripts/settings.gd")
+const Event := preload("res://scripts/musical_event.gd")
+const RECONNECT_MESSAGES := {
+	"manual_selection": "Не удалось опознать инструмент. Выбери его в списке MIDI.",
+	"device_unavailable": "Инструмент не найден. Проверь питание и повтори.",
+	"unavailable": "Bluetooth MIDI сейчас недоступен.",
+	"permission_denied": "Разреши Bluetooth в панели MIDI.",
+	"bluetooth_off": "Включи Bluetooth и повтори.",
+	"location_off": "Включи геолокацию для поиска Bluetooth.",
+	"connect_timeout": "Подключение заняло слишком много времени. Повтори попытку.",
+	"device_lost": "Связь с инструментом потеряна. Повтори подключение.",
+	"metadata_missing": "Android не предоставил данные инструмента. Повтори попытку.",
+	"no_output": "MIDI-порт инструмента недоступен. Повтори попытку.",
+}
 
 var state := "unsupported"
 var permission := ""
@@ -17,9 +33,13 @@ var devices: Array[Dictionary] = []
 var device_id := ""
 var device_name := ""
 var last_notice := ""
+var quick_notice := ""
 var session_id := 0
+var preferences: Settings
 var _next_session := 0
 var _native_session := 0
+var _next_reconnect := 0
+var _pending_reconnect := 0
 var _native: Object
 
 
@@ -35,6 +55,7 @@ func _ready() -> void:
 	_native.permission_changed.connect(_set_permission)
 	_native.scan_changed.connect(_set_scanning)
 	_native.connection_changed.connect(_set_connection)
+	_native.reconnect_finished.connect(_finish_reconnect)
 	_native.device_disconnected.connect(_set_disconnected)
 	_native.recoverable_error.connect(_set_error)
 	_native.midi_message.connect(_receive_from_native)
@@ -44,6 +65,49 @@ func _ready() -> void:
 
 func is_device_connected() -> bool:
 	return state == "connected"
+
+
+func is_reconnecting() -> bool:
+	return _pending_reconnect != 0
+
+
+func reconnect_last_device() -> void:
+	if preferences == null or preferences.remembered_midi_name.is_empty() or is_reconnecting() or state == "connecting":
+		return
+	quick_notice = ""
+	if is_device_connected() and (_native == null or _native.get_active_session() == _native_session):
+		select_input_source(Event.Source.MIDI)
+		quick_reconnect_changed.emit()
+		return
+	if _native == null:
+		quick_notice = "unavailable"
+		quick_reconnect_changed.emit()
+		return
+	_next_reconnect += 1
+	_pending_reconnect = _next_reconnect
+	quick_reconnect_changed.emit()
+	_native.reconnect_device(preferences.remembered_midi_identity, _pending_reconnect)
+
+
+func _finish_reconnect(request: int, reason: String, native_session: int) -> void:
+	if request == 0 or request != _pending_reconnect:
+		return
+	_pending_reconnect = 0
+	if reason.is_empty():
+		if is_device_connected() and native_session == _native_session and _native.get_active_session() == native_session:
+			select_input_source(Event.Source.MIDI)
+		else:
+			quick_notice = "device_lost"
+	elif reason != "cancelled":
+		quick_notice = reason
+	quick_reconnect_changed.emit()
+
+
+func select_input_source(source: Event.Source) -> void:
+	if preferences.input_source != source:
+		preferences.input_source = source
+		preferences.save()
+		input_source_changed.emit()
 
 
 func monotonic_time_ns() -> int:
@@ -57,6 +121,9 @@ func start_scan() -> void:
 
 
 func stop_scan() -> void:
+	if is_reconnecting():
+		disconnect_device()
+		return
 	if _native != null:
 		_native.stop_scan()
 
@@ -70,6 +137,9 @@ func connect_device(id: String) -> void:
 func disconnect_device() -> void:
 	if _native != null:
 		_native.disconnect_device()
+	if is_reconnecting():
+		_pending_reconnect = 0
+		quick_reconnect_changed.emit()
 
 
 func request_permissions() -> void:
@@ -84,7 +154,14 @@ func open_app_settings() -> void:
 
 func _set_devices(snapshot: String) -> void:
 	var parsed: Variant = JSON.parse_string(snapshot)
-	devices.assign(parsed if parsed is Array else [])
+	var updated: Array[Dictionary] = []
+	if parsed is Array:
+		for device in parsed:
+			if device is Dictionary and device.get("id") is String and not device.id.is_empty():
+				updated.append(device)
+	if devices == updated:
+		return
+	devices = updated
 	devices_changed.emit()
 
 
@@ -98,11 +175,13 @@ func _set_scanning(value: bool) -> void:
 	scan_changed.emit()
 
 
-func _set_connection(value: String, id: String, instrument: String, native_session := 0) -> void:
+func _set_connection(value: String, id: String, instrument: String, native_session := 0, identity := "") -> void:
 	if value == "connected":
 		if session_id == 0 or id != device_id or native_session != _native_session:
 			_next_session += 1
 			session_id = _next_session
+			_remember_device(instrument, identity)
+		quick_notice = ""
 	else:
 		session_id = 0
 	if value in ["connecting", "connected"]:
@@ -112,6 +191,17 @@ func _set_connection(value: String, id: String, instrument: String, native_sessi
 	device_id = id
 	device_name = instrument
 	connection_changed.emit(value, id, instrument)
+
+
+func _remember_device(instrument: String, identity: String) -> void:
+	if preferences == null or instrument.strip_edges().is_empty():
+		return
+	var name := instrument.strip_edges()
+	var address := Settings.validated_midi_identity(identity)
+	if preferences.remembered_midi_name != name or preferences.remembered_midi_identity != address:
+		preferences.remembered_midi_name = name
+		preferences.remembered_midi_identity = address
+		preferences.save()
 
 
 func _set_disconnected(reason: String) -> void:

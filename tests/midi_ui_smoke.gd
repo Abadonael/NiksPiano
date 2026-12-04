@@ -110,8 +110,10 @@ func _check_ink_boundaries() -> void:
 
 func _check_home_and_start() -> void:
 	var entry: Button = _menu._midi_entry
-	_check(entry.get_parent().name == "Instruments" and entry.get_index() == 2,
-		"one MIDI row follows Free Piano in Instruments")
+	var row := entry.get_parent()
+	_check(row is HBoxContainer and row.get_parent().name == "Instruments" and row.get_index() == 2
+		and entry.get_index() == 0 and row.get_child_count() == 2 and row.get_child(1) == _menu._midi_reconnect,
+		"one MIDI row with the manager and reconnect action follows Free Piano in Instruments")
 	_check(_menu._frame.get_node_or_null("MidiKeyboard") == null
 		and _menu.find_children("MidiKeyboard", "", true, false).size() == 1, "no top status or second MIDI row")
 	await _capture("01-home-top")

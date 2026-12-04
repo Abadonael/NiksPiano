@@ -24,6 +24,7 @@ import android.media.midi.MidiManager;
 import android.media.midi.MidiOutputPort;
 import android.media.midi.MidiReceiver;
 import android.net.Uri;
+import android.os.Bundle;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -86,6 +87,7 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
     private BroadcastReceiver bluetoothObserver;
     private Scan activeScan;
     private Connection connection;
+    private Reconnect reconnect;
 
     public BluetoothMidiPlugin(Godot godot) {
         super(godot);
@@ -101,7 +103,9 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
         signals.add(new SignalInfo("devices_changed", String.class));
         signals.add(new SignalInfo("permission_changed", String.class));
         signals.add(new SignalInfo("scan_changed", Boolean.class));
-        signals.add(new SignalInfo("connection_changed", String.class, String.class, String.class, Integer.class));
+        signals.add(new SignalInfo("connection_changed", String.class, String.class, String.class,
+                Integer.class, String.class));
+        signals.add(new SignalInfo("reconnect_finished", Integer.class, String.class, Integer.class));
         signals.add(new SignalInfo("device_disconnected", String.class));
         signals.add(new SignalInfo("recoverable_error", String.class));
         signals.add(new SignalInfo("midi_message", Integer.class, Integer.class, Integer.class,
@@ -167,9 +171,14 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
     @UsedByGodot public void start_scan() { worker.post(this::beginScan); }
     @UsedByGodot public void stop_scan() { worker.post(() -> endScan(true)); }
     @UsedByGodot public void connect_device(String id) { worker.post(() -> connectDevice(id)); }
+    @UsedByGodot public void reconnect_device(String identity, int request) {
+        worker.post(() -> reconnectDevice(identity, request));
+    }
     @UsedByGodot public void disconnect_device() {
         worker.post(() -> {
+            endScan(false);
             closeConnection(null);
+            finishReconnect("cancelled");
             activate();
         });
     }
@@ -211,6 +220,9 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
     }
 
     private boolean hasPermissions() {
+        if (activity == null) {
+            return false;
+        }
         for (String required : requiredPermissions()) {
             if (activity.checkSelfPermission(required) != PackageManager.PERMISSION_GRANTED) {
                 return false;
@@ -239,26 +251,44 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
         }
         try {
             registerObservers();
-            if (connection == null) {
+            if (connection == null && reconnect == null) {
                 setState(adapter.isEnabled() ? "idle" : "bluetooth_off");
             }
             refreshDevices();
         } catch (RuntimeException failure) {
-            operationFailed("discovery_failed", failure);
+            logFailure("discovery_failed", failure);
+            if (!hasPermissions()) {
+                deactivate("permission");
+                permission = "denied";
+                send("permission_changed", permission);
+                setState("permission");
+            } else {
+                send("recoverable_error", "discovery_failed");
+            }
         }
     }
 
     private void deactivate(String reason) {
         endScan(false);
         closeConnection(reason);
+        finishReconnect("permission".equals(reason) ? "permission_denied" : "cancelled");
         if (midiObserver != null) {
             MidiManager.DeviceCallback observer = midiObserver;
             midiObserver = null;
-            midi.unregisterDeviceCallback(observer);
+            try {
+                midi.unregisterDeviceCallback(observer);
+            } catch (RuntimeException failure) {
+                logFailure("unregister_midi", failure);
+            }
         }
         if (bluetoothObserver != null) {
-            activity.unregisterReceiver(bluetoothObserver);
+            BroadcastReceiver observer = bluetoothObserver;
             bluetoothObserver = null;
+            try {
+                activity.unregisterReceiver(observer);
+            } catch (RuntimeException failure) {
+                logFailure("unregister_bluetooth", failure);
+            }
         }
         candidates.clear();
         publishDevices();
@@ -269,7 +299,7 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
             MidiManager.DeviceCallback observer = new MidiManager.DeviceCallback() {
                 @Override public void onDeviceAdded(MidiDeviceInfo info) {
                     if (midiObserver == this) {
-                        refreshDevices();
+                        refreshFromObserver(null);
                     }
                 }
 
@@ -277,10 +307,7 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
                     if (midiObserver != this) {
                         return;
                     }
-                    if (connection != null && connection.androidId == info.getId()) {
-                        closeConnection("device_lost");
-                    }
-                    refreshDevices();
+                    refreshFromObserver(info);
                 }
             };
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -294,13 +321,12 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
         if (bluetoothObserver == null) {
             BroadcastReceiver observer = new BroadcastReceiver() {
                 @Override public void onReceive(Context context, Intent intent) {
-                    if (bluetoothObserver == this) {
+                    if (bluetoothObserver == this && intent != null) {
                         bluetoothChanged(intent);
                     }
                 }
             };
             IntentFilter filter = new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
-            filter.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 // Bluetooth broadcasts can originate from a privileged app outside the system UID.
                 activity.registerReceiver(observer, filter, null, worker, Context.RECEIVER_EXPORTED);
@@ -315,55 +341,77 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
         if (BluetoothAdapter.ACTION_STATE_CHANGED.equals(intent.getAction())) {
             int bluetoothState = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR);
             if (bluetoothState == BluetoothAdapter.STATE_TURNING_OFF || bluetoothState == BluetoothAdapter.STATE_OFF) {
+                try {
+                    if (adapter.isEnabled()) {
+                        return;
+                    }
+                } catch (RuntimeException failure) {
+                    logFailure("bluetooth_state", failure);
+                }
                 endScan(false);
-                boolean hadConnection = connection != null;
-                closeConnection("bluetooth_off");
-                if (!hadConnection && !"lost".equals(state)) {
-                    setState("bluetooth_off");
+                if (connection != null && "connected".equals(state)) {
+                    closeConnection("bluetooth_off");
+                } else {
+                    closeConnection(null);
                 }
                 candidates.clear();
-                publishDevices();
+                setState("bluetooth_off");
+                finishReconnect("bluetooth_off");
             } else if (bluetoothState == BluetoothAdapter.STATE_ON) {
                 activate();
-            }
-        } else if (connection != null && connection.target.bluetooth != null
-                && intent.getIntExtra(BluetoothDevice.EXTRA_TRANSPORT, BluetoothDevice.TRANSPORT_AUTO)
-                == BluetoothDevice.TRANSPORT_LE) {
-            // MidiManager also reports removal on Android versions without the transport extra.
-            // A classic Bluetooth audio link for the same instrument can disconnect independently.
-            BluetoothDevice device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
-            if (connection.target.bluetooth.equals(device)) {
-                closeConnection("device_lost");
-                refreshDevices();
             }
         }
     }
 
-    private void refreshDevices() {
-        if (!available() || !hasPermissions()) {
+    private void refreshFromObserver(MidiDeviceInfo removed) {
+        if (!available()) {
             return;
         }
-        Iterable<MidiDeviceInfo> availableDevices;
+        if (!hasPermissions()) {
+            activate();
+            return;
+        }
         try {
-            availableDevices = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                    ? midi.getDevicesForTransport(MidiManager.TRANSPORT_MIDI_BYTE_STREAM)
-                    : Arrays.asList(midi.getDevices());
+            refreshDevices();
+            // A delayed removal is actionable only if this session's device is gone now.
+            if (removed != null && connection != null && "connected".equals(state)
+                    && removed.getId() == connection.resources.androidId()
+                    && candidates.values().stream().noneMatch(candidate -> candidate.exposed != null
+                            && candidate.exposed.getId() == removed.getId())) {
+                connection.target.advertised = false;
+                closeConnection("device_lost");
+            }
+            tryReconnect();
         } catch (RuntimeException failure) {
             operationFailed("discovery_failed", failure);
+        }
+    }
+
+    private void refreshDevices() {
+        MidiDeviceInfo[] legacyDevices = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                ? null : midi.getDevices();
+        Iterable<MidiDeviceInfo> availableDevices = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                ? midi.getDevicesForTransport(MidiManager.TRANSPORT_MIDI_BYTE_STREAM)
+                : Arrays.asList(legacyDevices == null ? new MidiDeviceInfo[0] : legacyDevices);
+        if (availableDevices == null) {
             return;
         }
         for (Candidate candidate : candidates.values()) {
             candidate.exposed = null;
+            candidate.exposedName = null;
         }
         for (MidiDeviceInfo info : availableDevices) {
-            if (info.getType() != MidiDeviceInfo.TYPE_BLUETOOTH || info.getOutputPortCount() == 0) {
+            if (info == null || info.getId() < 0 || info.getType() != MidiDeviceInfo.TYPE_BLUETOOTH
+                    || info.getOutputPortCount() <= 0) {
                 continue;
             }
-            BluetoothDevice bluetooth = info.getProperties().getParcelable(MidiDeviceInfo.PROPERTY_BLUETOOTH_DEVICE);
-            String key = bluetooth == null ? "android:" + info.getId() : bluetooth.getAddress();
-            Candidate candidate = candidate(key, bluetooth);
+            Bundle properties = info.getProperties();
+            BluetoothDevice bluetooth = bluetoothDevice(properties);
+            String identity = identityOf(bluetooth);
+            String key = identity.isEmpty() ? "android:" + info.getId() : identity;
+            Candidate candidate = candidate(key, bluetooth, identity);
             candidate.exposed = info;
-            candidate.exposedName = info.getProperties().getString(MidiDeviceInfo.PROPERTY_NAME);
+            candidate.exposedName = properties == null ? null : properties.getString(MidiDeviceInfo.PROPERTY_NAME);
         }
         Iterator<Candidate> iterator = candidates.values().iterator();
         while (iterator.hasNext()) {
@@ -376,12 +424,24 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
         publishDevices();
     }
 
-    private Candidate candidate(String key, BluetoothDevice bluetooth) {
+    private static BluetoothDevice bluetoothDevice(Bundle properties) {
+        Object value = properties == null ? null : properties.get(MidiDeviceInfo.PROPERTY_BLUETOOTH_DEVICE);
+        return value instanceof BluetoothDevice ? (BluetoothDevice) value : null;
+    }
+
+    private static String identityOf(BluetoothDevice bluetooth) {
+        String address = bluetooth == null ? null : bluetooth.getAddress();
+        return address != null && BluetoothAdapter.checkBluetoothAddress(address)
+                && !"00:00:00:00:00:00".equals(address) && !"02:00:00:00:00:00".equals(address)
+                && !"FF:FF:FF:FF:FF:FF".equals(address) ? address : "";
+    }
+
+    private Candidate candidate(String key, BluetoothDevice bluetooth, String identity) {
         Candidate existing = candidates.get(key);
         if (existing != null) {
             return existing;
         }
-        Candidate created = new Candidate("midi-" + ++nextId, bluetooth);
+        Candidate created = new Candidate("midi-" + ++nextId, bluetooth, identity);
         candidates.put(key, created);
         return created;
     }
@@ -392,7 +452,8 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
             String deviceState = connection != null && connection.target == candidate ? state : "available";
             try {
                 array.put(new JSONObject().put("id", candidate.id).put("name", candidate.name())
-                        .put("transport", "Bluetooth").put("state", deviceState));
+                        .put("transport", "Bluetooth").put("state", deviceState)
+                        .put("identity", candidate.identity));
             } catch (JSONException impossible) {
                 throw new IllegalStateException(impossible);
             }
@@ -414,21 +475,23 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
         }
         try {
             if (!adapter.isEnabled()) {
-                setState("bluetooth_off");
+                failScan("bluetooth_off");
                 return;
             }
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && !legacyLocationEnabled()) {
-                send("recoverable_error", "location_off");
+                failScan("location_off");
                 return;
             }
             BluetoothLeScanner scanner = adapter.getBluetoothLeScanner();
             if (scanner == null) {
-                send("recoverable_error", "scan_failed");
+                failScan("scan_failed");
                 return;
             }
-            candidates.clear();
-            setState("idle");
-            refreshDevices();
+            if (reconnect == null) {
+                candidates.clear();
+                setState("idle");
+                refreshDevices();
+            }
             Scan scan = new Scan(scanner);
             activeScan = scan;
             scanner.startScan(MIDI_FILTERS, new ScanSettings.Builder()
@@ -442,7 +505,8 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
 
     private boolean legacyLocationEnabled() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            return activity.getSystemService(LocationManager.class).isLocationEnabled();
+            LocationManager location = activity.getSystemService(LocationManager.class);
+            return location != null && location.isLocationEnabled();
         }
         return Settings.Secure.getInt(activity.getContentResolver(), Settings.Secure.LOCATION_MODE,
                 Settings.Secure.LOCATION_MODE_OFF) != Settings.Secure.LOCATION_MODE_OFF;
@@ -459,66 +523,163 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
             scan.scanner.stopScan(scan);
         } catch (RuntimeException failure) {
             // Android may already have stopped scanning when Bluetooth or permission was lost.
-            Log.d(NAME, "Stopping BLE scan", failure);
+            logFailure("stop_scan", failure);
         }
         send("scan_changed", false);
-        if (reportEmpty && candidates.isEmpty()) {
+        if (reportEmpty && reconnect != null) {
+            failConnection(candidates.isEmpty() ? "device_unavailable" : "manual_selection");
+        } else if (reportEmpty && candidates.isEmpty()) {
             send("recoverable_error", "no_devices");
+        }
+    }
+
+    private void failScan(String reason) {
+        endScan(false);
+        if (reconnect != null) {
+            failConnection(reason);
+        } else {
+            if ("bluetooth_off".equals(reason)) {
+                setState("bluetooth_off");
+            }
+            send("recoverable_error", reason);
         }
     }
 
     private final class Scan extends ScanCallback {
         final BluetoothLeScanner scanner;
-        final Runnable timeout = () -> endScan(true);
+        final Runnable timeout = () -> {
+            if (activeScan == this) {
+                if (!hasPermissions()) {
+                    activate();
+                } else {
+                    endScan(true);
+                }
+            }
+        };
 
         Scan(BluetoothLeScanner scanner) { this.scanner = scanner; }
 
         @Override public void onScanResult(int callbackType, ScanResult result) {
             worker.post(() -> {
-                if (activeScan != this || !available()
-                        || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !result.isConnectable())) {
+                if (activeScan != this || !available() || result == null) {
                     return;
                 }
-                BluetoothDevice bluetooth = result.getDevice();
-                Candidate candidate = candidate(bluetooth.getAddress(), bluetooth);
-                candidate.advertised = true;
-                ScanRecord record = result.getScanRecord();
-                if (record != null && record.getDeviceName() != null) {
-                    candidate.advertisedName = record.getDeviceName();
+                if (!hasPermissions()) {
+                    activate();
+                    return;
                 }
-                publishDevices();
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !result.isConnectable()) {
+                        return;
+                    }
+                    BluetoothDevice bluetooth = result.getDevice();
+                    String identity = identityOf(bluetooth);
+                    if (identity.isEmpty()) {
+                        return;
+                    }
+                    Candidate candidate = candidate(identity, bluetooth, identity);
+                    candidate.advertised = true;
+                    ScanRecord record = result.getScanRecord();
+                    if (record != null && record.getDeviceName() != null) {
+                        candidate.advertisedName = record.getDeviceName();
+                    }
+                    publishDevices();
+                    tryReconnect();
+                } catch (RuntimeException failure) {
+                    operationFailed("scan_failed", failure);
+                }
             });
         }
 
         @Override public void onScanFailed(int code) {
             worker.post(() -> {
                 if (activeScan == this) {
-                    endScan(false);
-                    send("recoverable_error", "scan_failed:" + code);
+                    if (!hasPermissions()) {
+                        activate();
+                    } else {
+                        failScan("scan_failed:" + code);
+                    }
                 }
             });
         }
     }
 
     private void connectDevice(String id) {
-        if (!available() || connection != null) {
+        if (!available() || connection != null || reconnect != null) {
             return;
         }
         if (!hasPermissions()) {
             activate();
             return;
         }
-        Candidate selected = null;
         for (Candidate candidate : candidates.values()) {
             if (candidate.id.equals(id)) {
-                selected = candidate;
-                break;
+                openCandidate(candidate);
+                return;
             }
         }
-        if (selected == null) {
-            send("recoverable_error", "device_missing");
+        send("recoverable_error", "device_missing");
+    }
+
+    private void reconnectDevice(String identity, int request) {
+        if (reconnect != null || (connection != null && !"connected".equals(state))) {
+            send("reconnect_finished", request, "busy", 0);
             return;
         }
+        if (!available()) {
+            send("reconnect_finished", request, "unavailable", 0);
+            return;
+        }
+        if (!hasPermissions()) {
+            activate();
+            send("reconnect_finished", request, "permission_denied", 0);
+            return;
+        }
+        if (connection != null) {
+            if (!identity.isEmpty() && identity.equals(connection.identity)) {
+                send("reconnect_finished", request, "", activeSession);
+            } else {
+                send("reconnect_finished", request, "busy", 0);
+            }
+            return;
+        }
+        if (identity.isEmpty()) {
+            send("reconnect_finished", request, "manual_selection", 0);
+            return;
+        }
+        reconnect = new Reconnect(identity, request);
+        endScan(false);
+        try {
+            if (!adapter.isEnabled()) {
+                failConnection("bluetooth_off");
+                return;
+            }
+            // An Android-exposed device takes priority over cached advertisements.
+            candidates.clear();
+            refreshDevices();
+            setState("connecting");
+            if (!tryReconnect()) {
+                beginScan();
+            }
+        } catch (RuntimeException failure) {
+            operationFailed("discovery_failed", failure);
+        }
+    }
+
+    private boolean tryReconnect() {
+        if (reconnect == null || connection != null) {
+            return false;
+        }
+        // Android may resolve a bonded address. An address that rotates must be selected manually.
+        Candidate target = candidates.get(reconnect.identity());
+        if (target == null || (!target.advertised && target.exposed == null)) {
+            return false;
+        }
+        openCandidate(target);
+        return true;
+    }
+
+    private void openCandidate(Candidate selected) {
         endScan(false);
         Connection attempt = new Connection(selected);
         connection = attempt;
@@ -534,10 +695,12 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
                     close(device);
                 }
             };
-            if (selected.advertised || selected.exposed == null) {
+            if (selected.exposed != null) {
+                midi.openDevice(selected.exposed, listener, main);
+            } else if (selected.bluetooth != null && selected.advertised) {
                 midi.openBluetoothDevice(selected.bluetooth, listener, main);
             } else {
-                midi.openDevice(selected.exposed, listener, main);
+                failConnection("device_missing");
             }
         } catch (RuntimeException failure) {
             operationFailed("open_failed", failure);
@@ -546,44 +709,85 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
 
     private void deviceOpened(Connection attempt, MidiDevice device) {
         if (connection != attempt || !available()) {
-            close(device);
+            attempt.resources.close();
+            attempt.resources.opened(device, attempt.platform);
             return;
         }
-        if (device == null) {
-            failConnection("open_failed");
+        if (!attempt.resources.isPending()) {
+            attempt.resources.opened(device, attempt.platform);
             return;
         }
-        attempt.device = device;
-        attempt.androidId = device.getInfo().getId();
         try {
-            for (MidiDeviceInfo.PortInfo port : device.getInfo().getPorts()) {
-                if (port.getType() == MidiDeviceInfo.PortInfo.TYPE_OUTPUT) {
-                    attempt.port = device.openOutputPort(port.getPortNumber());
-                    if (attempt.port != null) {
-                        break;
-                    }
-                }
-            }
-            if (attempt.port == null) {
-                failConnection("no_output");
+            if (!hasPermissions()) {
+                attempt.resources.close();
+                attempt.resources.opened(device, attempt.platform);
+                activate();
                 return;
             }
-            attempt.port.connect(attempt.receiver);
-            worker.removeCallbacks(attempt.timeout);
-            activeSession = attempt.session;
-            setState("connected");
+            if (!adapter.isEnabled()) {
+                attempt.resources.close();
+                attempt.resources.opened(device, attempt.platform);
+                failConnection("bluetooth_off");
+                return;
+            }
+            switch (attempt.resources.opened(device, attempt.platform)) {
+                case CONNECTED:
+                    worker.removeCallbacks(attempt.timeout);
+                    activeSession = attempt.session;
+                    setState("connected");
+                    finishReconnect("");
+                    break;
+                case METADATA_MISSING:
+                    failConnection("metadata_missing");
+                    break;
+                case NO_OUTPUT:
+                    failConnection("no_output");
+                    break;
+                case OPEN_FAILED:
+                    failConnection("open_failed");
+                    break;
+                case IGNORED:
+                    break;
+            }
         } catch (RuntimeException failure) {
-            operationFailed("no_output", failure);
+            attempt.resources.close();
+            attempt.resources.opened(device, attempt.platform);
+            operationFailed("open_failed", failure);
         }
     }
 
     private void failConnection(String reason) {
-        closeConnection(null);
-        setState("error");
+        endScan(false);
+        releaseConnection();
+        setState("bluetooth_off".equals(reason) ? "bluetooth_off" : "error");
+        Log.w(NAME, reason);
         send("recoverable_error", reason);
+        finishReconnect(reason);
+    }
+
+    private void finishReconnect(String reason) {
+        Reconnect finished = reconnect;
+        reconnect = null;
+        if (finished != null) {
+            send("reconnect_finished", finished.request(), reason, reason.isEmpty() ? activeSession : 0);
+            if ("connecting".equals(state) && connection == null) {
+                setState("idle");
+            }
+        }
     }
 
     private void closeConnection(String reason) {
+        if (connection == null) {
+            return;
+        }
+        releaseConnection();
+        setState(reason == null ? "idle" : "lost");
+        if (reason != null) {
+            send("device_disconnected", reason);
+        }
+    }
+
+    private void releaseConnection() {
         Connection closing = connection;
         if (closing == null) {
             return;
@@ -591,27 +795,23 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
         connection = null;
         activeSession = 0;
         worker.removeCallbacks(closing.timeout);
-        if (closing.port != null) {
-            closing.port.disconnect(closing.receiver);
-            close(closing.port);
-        }
-        close(closing.device);
-        setState(reason == null ? "idle" : "lost");
-        if (reason != null) {
-            send("device_disconnected", reason);
-        }
+        closing.resources.close();
+        candidates.values().removeIf(candidate -> !candidate.advertised && candidate.exposed == null);
     }
 
     private void operationFailed(String reason, RuntimeException failure) {
-        Log.w(NAME, reason, failure);
-        if (failure instanceof SecurityException && !hasPermissions()) {
+        logFailure(reason, failure);
+        if (!hasPermissions()) {
             activate();
-        } else if (connection != null && "connecting".equals(state)) {
-            failConnection(reason);
+        } else if (reconnect != null || (connection != null && "connecting".equals(state))) {
+            failConnection(failure instanceof SecurityException ? "permission_denied" : reason);
         } else {
-            endScan(false);
-            send("recoverable_error", reason);
+            failScan(failure instanceof SecurityException ? "permission_denied" : reason);
         }
+    }
+
+    private static void logFailure(String reason, Exception failure) {
+        Log.w(NAME, reason + " (" + failure.getClass().getSimpleName() + ")");
     }
 
     private static void close(Closeable resource) {
@@ -619,7 +819,7 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
             try {
                 resource.close();
             } catch (IOException | RuntimeException failure) {
-                Log.d(NAME, "Closing MIDI resource", failure);
+                logFailure("close_midi_resource", failure);
             }
         }
     }
@@ -628,7 +828,8 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
         state = value;
         Candidate target = connection == null ? null : connection.target;
         send("connection_changed", value, target == null ? "" : target.id,
-                target == null ? "" : target.name(), activeSession);
+                target == null ? "" : target.name(), activeSession,
+                "connected".equals(value) && connection != null ? connection.identity : "");
         publishDevices();
     }
 
@@ -642,14 +843,16 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
     private static final class Candidate {
         final String id;
         final BluetoothDevice bluetooth;
+        final String identity;
         String advertisedName;
         String exposedName;
         boolean advertised;
         MidiDeviceInfo exposed;
 
-        Candidate(String id, BluetoothDevice bluetooth) {
+        Candidate(String id, BluetoothDevice bluetooth, String identity) {
             this.id = id;
             this.bluetooth = bluetooth;
+            this.identity = identity;
         }
 
         String name() {
@@ -660,13 +863,46 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
         }
     }
 
+    private record Reconnect(String identity, int request) {}
+
     private final class Connection {
         final Candidate target;
+        String identity;
         final int session = ++nextSession;
-        final Runnable timeout = () -> failConnection("connect_timeout");
-        MidiDevice device;
-        MidiOutputPort port;
-        int androidId = -1;
+        final MidiOpenAttempt<MidiDevice, MidiOutputPort> resources =
+                new MidiOpenAttempt<>(BluetoothMidiPlugin::close);
+        final Runnable timeout = () -> {
+            if (connection == this && resources.isPending()) {
+                failConnection("connect_timeout");
+            }
+        };
+        final MidiOpenAttempt.Platform<MidiDevice, MidiOutputPort> platform =
+                new MidiOpenAttempt.Platform<>() {
+                    @Override public MidiOpenAttempt.Metadata inspect(MidiDevice device) {
+                        MidiDeviceInfo info = device.getInfo();
+                        if (info == null || info.getId() < 0) {
+                            return null;
+                        }
+                        if (identity.isEmpty()) {
+                            identity = identityOf(bluetoothDevice(info.getProperties()));
+                        }
+                        MidiDeviceInfo.PortInfo[] ports = info.getPorts();
+                        int[] outputs = ports == null ? new int[0] : Arrays.stream(ports)
+                                .filter(port -> port != null && port.getType() == MidiDeviceInfo.PortInfo.TYPE_OUTPUT)
+                                .mapToInt(MidiDeviceInfo.PortInfo::getPortNumber)
+                                .filter(number -> number >= 0 && number < info.getOutputPortCount())
+                                .toArray();
+                        return new MidiOpenAttempt.Metadata(info.getId(), outputs);
+                    }
+
+                    @Override public MidiOutputPort openOutput(MidiDevice device, int number) {
+                        return device.openOutputPort(number);
+                    }
+
+                    @Override public void attach(MidiOutputPort port) {
+                        port.connect(receiver);
+                    }
+                };
         final MidiReceiver receiver = new MidiReceiver() {
             private MidiStreamParser parser = newParser();
 
@@ -691,6 +927,9 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
             }
         };
 
-        Connection(Candidate target) { this.target = target; }
+        Connection(Candidate target) {
+            this.target = target;
+            identity = target.identity;
+        }
     }
 }

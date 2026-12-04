@@ -18,6 +18,7 @@ const STAFF_VERSION := 2
 const MELODIC_READING_VERSION := 1
 const MELODIC_READING_SECTION := "melodic_reading"
 const ARPEGGIO_SECTION := "arpeggios"
+const MIDI_SECTION := "midi"
 const CHORD_TRAINING_SECTION := "chord_training"
 const INTERVAL_SECTION := "interval_recognition"
 const INTERVAL_VERSION := 2
@@ -31,6 +32,8 @@ const EXPERIMENTAL_LIMITS := [Vector2i(0, 8), Vector2i(-1, 9), Vector2i(-3, 11),
 
 var mode := Mode.STAFF
 var input_source := Event.Source.TOUCH
+var remembered_midi_name := ""
+var remembered_midi_identity := ""
 var letter_names := false
 var staff_octaves := DEFAULT_STAFF_OCTAVES
 var staff_clefs := DEFAULT_STAFF_CLEFS
@@ -86,6 +89,12 @@ func load_settings() -> void:
 	letter_names = naming if naming is bool else false
 	sound_enabled = sound if sound is bool else true
 	input_source = Event.Source.MIDI if saved_source is int and saved_source == Event.Source.MIDI else Event.Source.TOUCH
+	var instrument: Variant = config.get_value(MIDI_SECTION, "name", "")
+	var transport: Variant = config.get_value(MIDI_SECTION, "transport", "")
+	remembered_midi_name = (instrument.strip_edges()
+		if transport is String and transport == "Bluetooth" and instrument is String else "")
+	remembered_midi_identity = (validated_midi_identity(config.get_value(MIDI_SECTION, "identity", ""))
+		if not remembered_midi_name.is_empty() else "")
 	_load_staff(config)
 	chord_mask = _load_mask(config, "chord_mask", Chords.ALL_GROUPS, Chords.DEFAULT_GROUPS)
 	_load_chord_training(config)
@@ -331,11 +340,28 @@ func toggle_chord_group(index: int) -> void:
 		chord_mask = updated
 
 
+static func validated_midi_identity(value: Variant) -> String:
+	if not value is String:
+		return ""
+	var address: String = value.to_upper()
+	var octets := address.split(":")
+	if octets.size() != 6 or address in ["00:00:00:00:00:00", "02:00:00:00:00:00", "FF:FF:FF:FF:FF:FF"]:
+		return ""
+	for octet in octets:
+		if octet.length() != 2 or not "0123456789ABCDEF".contains(octet[0]) or not "0123456789ABCDEF".contains(octet[1]):
+			return ""
+	return address
+
+
 func save() -> void:
 	var config := ConfigFile.new()
 	config.load(_path)
 	config.set_value("menu", "mode", mode)
 	config.set_value("menu", "input_source", input_source)
+	if not remembered_midi_name.is_empty():
+		config.set_value(MIDI_SECTION, "transport", "Bluetooth")
+		config.set_value(MIDI_SECTION, "name", remembered_midi_name)
+		config.set_value(MIDI_SECTION, "identity", remembered_midi_identity)
 	config.set_value("menu", "letter_names", letter_names)
 	config.set_value("menu", "chord_mask", chord_mask)
 	config.set_value(CHORD_TRAINING_SECTION, "exercise", chord_training.mode)

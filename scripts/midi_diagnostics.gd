@@ -51,6 +51,7 @@ var _scan: Button
 var _connect: Button
 var _disconnect: Button
 var _devices: ItemList
+var _explicit_device_id := ""
 var _connection_help: Label
 var _monitor_toggle: Button
 var _monitor: VBoxContainer
@@ -107,8 +108,10 @@ func _ready() -> void:
 
 	_midi.connection_changed.connect(_connection_changed)
 	_midi.permission_changed.connect(_refresh_controls)
-	_midi.scan_changed.connect(_refresh_controls)
+	_midi.scan_changed.connect(_refresh_selection)
 	_midi.devices_changed.connect(_refresh_devices)
+	_midi.quick_reconnect_changed.connect(_refresh_controls)
+	_midi.input_source_changed.connect(_refresh_source)
 	_midi.recoverable_error.connect(_show_notice)
 	_midi.device_disconnected.connect(_show_notice)
 	var input: InputService = get_node("/root/MusicalInput")
@@ -141,7 +144,10 @@ func _build_connection(body: VBoxContainer) -> void:
 	_devices.custom_minimum_size.y = 132
 	_devices.add_theme_font_size_override("font_size", 25)
 	_devices.add_theme_constant_override("v_separation", 13)
-	_devices.item_selected.connect(func(_index: int) -> void: _refresh_controls())
+	_devices.item_selected.connect(_device_selected)
+	_devices.item_clicked.connect(func(index: int, _at: Vector2, mouse_button: int) -> void:
+		if mouse_button == MOUSE_BUTTON_LEFT:
+			_device_selected(index))
 	body.add_child(_devices)
 	var actions := _row(body)
 	_connect = _button(actions, "Подключиться", _connect_pressed)
@@ -182,8 +188,7 @@ func _build_monitor(body: VBoxContainer) -> void:
 func open(show_diagnostics := false) -> void:
 	_reset_live()
 	_clear_log()
-	for source in _source_buttons.size():
-		_source_buttons[source].set_pressed_no_signal(source == preferences.input_source)
+	_refresh_source()
 	_notice.visible = not _midi.last_notice.is_empty()
 	if _notice.visible:
 		_show_notice(_midi.last_notice)
@@ -213,8 +218,12 @@ func _toggle_monitor() -> void:
 
 
 func _select_source(source: Event.Source) -> void:
-	preferences.input_source = source
-	preferences.save()
+	_midi.select_input_source(source)
+
+
+func _refresh_source() -> void:
+	for source in _source_buttons.size():
+		_source_buttons[source].set_pressed_no_signal(source == preferences.input_source)
 
 
 func _input(event: InputEvent) -> void:
@@ -239,17 +248,16 @@ func _scan_pressed() -> void:
 
 
 func _connect_pressed() -> void:
-	var selection := _devices.get_selected_items()
-	if not selection.is_empty():
-		_notice.hide()
-		_midi.connect_device(_devices.get_item_metadata(selection[0]))
+	var id := _selected_device_id()
+	for device in _midi.devices:
+		if device.id == id:
+			_notice.hide()
+			_midi.connect_device(id)
+			return
 
 
 func _refresh_devices() -> void:
-	var selection := _devices.get_selected_items()
-	var previous: String = "" if selection.is_empty() else _devices.get_item_metadata(selection[0])
-	if not _midi.device_id.is_empty():
-		previous = _midi.device_id
+	var previous := _selected_device_id()
 	_devices.clear()
 	for device in _midi.devices:
 		var caption := "%s · %s" % [device.name, device.transport]
@@ -258,10 +266,54 @@ func _refresh_devices() -> void:
 		var index := _devices.add_item(caption)
 		_devices.set_item_metadata(index, device.id)
 		_devices.set_item_tooltip(index, caption)
+	_refresh_selection(previous)
+
+
+func _selected_device_id() -> String:
+	var selection := _devices.get_selected_items()
+	return "" if selection.is_empty() else _devices.get_item_metadata(selection[0])
+
+
+func _device_selected(index: int) -> void:
+	_explicit_device_id = _devices.get_item_metadata(index)
+	_refresh_controls()
+
+
+func _refresh_selection(previous := "") -> void:
+	if previous.is_empty():
+		previous = _selected_device_id()
+	var explicit := -1
+	var last := -1
+	var remembered := -1
+	var name_match := -1
+	var name_matches := 0
+	for index in _midi.devices.size():
+		var device := _midi.devices[index]
+		if device.id == _explicit_device_id:
+			explicit = index
 		if device.id == previous:
-			_devices.select(index)
-	if _devices.item_count == 1 and not _midi.scanning:
-		_devices.select(0)
+			last = index
+		if not preferences.remembered_midi_identity.is_empty() and device.get("identity") == preferences.remembered_midi_identity:
+			remembered = index
+		if not preferences.remembered_midi_name.is_empty() and device.name == preferences.remembered_midi_name:
+			name_match = index
+			name_matches += 1
+	if explicit == -1:
+		_explicit_device_id = ""
+	var selected := explicit
+	if selected == -1:
+		if remembered >= 0:
+			selected = remembered
+		elif _devices.item_count == 1:
+			selected = 0
+		elif last >= 0 and not (name_matches > 1 and _midi.devices[last].name == preferences.remembered_midi_name):
+			selected = last
+		elif not _midi.scanning and name_matches == 1:
+			selected = name_match
+	if selected >= 0:
+		_devices.select(selected)
+	else:
+		_devices.deselect_all()
 	_refresh_controls()
 
 
@@ -275,8 +327,9 @@ func _connection_changed(state: String, _id: String, _instrument_name: String) -
 
 func _refresh_controls() -> void:
 	var state := _midi.state
-	var can_scan := _midi.permission == "granted" and state in ["idle", "error", "lost"]
-	var busy := state in ["connecting", "connected"]
+	var quick := _midi.is_reconnecting()
+	var can_scan := _midi.permission == "granted" and state in ["idle", "error", "lost"] and not quick
+	var busy := state in ["connecting", "connected"] or quick
 	_status.text = STATES.get(state, "")
 	if _midi.scanning:
 		_status.text = "Поиск устройств…"
@@ -284,13 +337,13 @@ func _refresh_controls() -> void:
 		_status.text += "\nДля приёма Bluetooth MIDI нужна версия для Android." if not OS.has_feature("android") else "\nПроверь поддержку Bluetooth LE и MIDI на устройстве."
 	_permission.visible = state == "permission"
 	_settings.visible = state == "permission" and _midi.permission == "denied"
-	_scan.visible = can_scan or _midi.scanning
+	_scan.visible = can_scan or (_midi.scanning and not quick)
 	_scan.text = "Остановить поиск" if _midi.scanning else "Найти устройства"
 	_devices.visible = _scan.visible and _devices.item_count > 0
 	_connect.visible = _devices.visible
 	_connect.disabled = not can_scan or _devices.get_selected_items().is_empty()
 	_disconnect.visible = busy
-	_disconnect.text = "Отменить" if state == "connecting" else "Отключиться"
+	_disconnect.text = "Отменить" if state == "connecting" or quick else "Отключиться"
 	_connect.get_parent().visible = _connect.visible or _disconnect.visible
 	_connection_help.visible = can_scan
 	var selection := _devices.get_selected_items()
@@ -307,7 +360,8 @@ func _refresh_controls() -> void:
 
 
 func _show_notice(reason: String) -> void:
-	_notice.text = MESSAGES.get(reason.get_slice(":", 0), "Ошибка Android MIDI.")
+	var category := reason.get_slice(":", 0)
+	_notice.text = MESSAGES.get(category, MidiBridge.RECONNECT_MESSAGES.get(category, "Ошибка Android MIDI."))
 	if reason.contains(":"):
 		_notice.text += " Код Android %s." % reason.get_slice(":", 1)
 	_notice.show()

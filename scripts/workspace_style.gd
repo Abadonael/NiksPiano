@@ -25,6 +25,7 @@ const SYMBOLS := {
 	"muted": '<path d="M3 9h4l5-4v14l-5-4H3zm13 1 5 5m0-5-5 5"/>',
 	"back": '<path d="m14 6-6 6 6 6m-5-6h12"/>',
 	"arrow": '<path d="m10 6 6 6-6 6m5-6H3"/>',
+	"reconnect": '<path d="M20 5v6h-6m5.8 0a8 8 0 1 0-1.6 6"/>',
 	"check": '<path d="m5 12 4 4L19 6"/>',
 	"checkbox_checked": '<rect x="4" y="4" width="16" height="16" rx="3" fill="#21575c" stroke="#81c5c4"/><path d="m8 12 3 3 5-6"/>',
 	"checkbox_unchecked": '<rect x="4" y="4" width="16" height="16" rx="3" stroke="#789a9f"/>',

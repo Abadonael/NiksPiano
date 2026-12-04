@@ -71,6 +71,7 @@ func _ready() -> void:
 	_resize_carbon()
 
 	preferences.load_settings()
+	_midi.preferences = preferences
 	_audio = PianoAudio.new()
 	_audio.name = "PianoAudio"
 	add_child(_audio)
@@ -420,8 +421,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _continue_on_screen() -> void:
-	preferences.input_source = Event.Source.TOUCH
-	preferences.save()
+	_midi.select_input_source(Event.Source.TOUCH)
 	_hide_midi_choice()
 	if _pending_midi_start.is_valid():
 		_retry_midi_start()
