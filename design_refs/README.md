@@ -1,5 +1,7 @@
 # Niks Piano — approved carbon UI references
 
+Historical reference for the original carbon UI. Current Workspace navigation and exercise rules are documented in the [0.7.18 technical snapshot](../docs/CURRENT_STATE.md).
+
 - `menu_carbon.png`: settings/start menu; preserve dark monochrome carbon palette, compact selection cards and bottom Start button. No extra explanatory text.
 - `game_staff_carbon.png`: staff-reading gameplay; preserve layout, white staff and one note, full-width 7-white/5-black-key piano, octave label under piano. Top-right 'НОТНЫЙ СТАН' label is absent.
 - These are **design references**, not game textures or UI backgrounds. Recreate controls as interactive Godot nodes and vector drawing so layouts adapt to phone sizes.
