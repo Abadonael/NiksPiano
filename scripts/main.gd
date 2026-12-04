@@ -147,6 +147,8 @@ func _notification(what: int) -> void:
 			_show_menu()
 	elif not _menu.visible:
 		_show_menu()
+	elif _menu.close_midi_diagnostics():
+		return
 	elif not _menu.close_credits() and not _menu.close_settings():
 		get_tree().quit()
 

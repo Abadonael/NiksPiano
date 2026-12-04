@@ -1,0 +1,372 @@
+extends Control
+
+signal closed
+
+const Finish := preload("res://scripts/finish.gd")
+const HeaderButton := preload("res://scripts/header_button.gd")
+const InputBridge := preload("res://scripts/midi_input.gd")
+const Style := preload("res://scripts/workspace_style.gd")
+const PITCHES := ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]
+const LOG_LIMIT := 40
+const STATES := {
+	"unsupported": "Bluetooth MIDI недоступен",
+	"checking": "Проверка Bluetooth",
+	"permission": "Требуется разрешение",
+	"bluetooth_off": "Bluetooth выключен",
+	"idle": "Не подключено",
+	"connecting": "Подключение…",
+	"connected": "Подключено",
+	"lost": "Соединение потеряно",
+	"error": "Ошибка подключения",
+}
+const MESSAGES := {
+	"no_devices": "Устройства Bluetooth MIDI не найдены.",
+	"scan_failed": "Не удалось начать поиск. Проверь Bluetooth и повтори.",
+	"discovery_failed": "Android не предоставил список MIDI-устройств.",
+	"location_off": "На этой версии Android включи геолокацию для поиска Bluetooth.",
+	"device_missing": "Устройство исчезло из списка. Запусти поиск снова.",
+	"open_failed": "Android не смог открыть MIDI-устройство. Проверь питание пианино и закрой другие MIDI-приложения.",
+	"no_output": "Android не смог открыть выходной MIDI-порт устройства.",
+	"connect_timeout": "Время подключения истекло. Проверь, что пианино рядом и свободно.",
+	"device_lost": "Устройство отключилось. Проверь питание и расстояние до пианино.",
+	"bluetooth_off": "Bluetooth отключён. Включи его и повтори подключение.",
+	"background": "MIDI-сеанс завершён при уходе из приложения. Подключись снова.",
+}
+
+var _panel: PanelContainer
+var _midi: InputBridge
+var _scroll: ScrollContainer
+var _close: HeaderButton
+var _status: Label
+var _instrument: Label
+var _notice: Label
+var _permission: Button
+var _settings: Button
+var _scan: Button
+var _connect: Button
+var _disconnect: Button
+var _devices: ItemList
+var _pitch: Label
+var _note_data: Label
+var _held_label: Label
+var _sustain_label: Label
+var _log: RichTextLabel
+var _clear: Button
+var _held: Dictionary[Vector2i, bool] = {}
+var _sustain: Dictionary[int, int] = {}
+var _events: Array[String] = []
+var _first_timestamp := -1
+
+
+func _ready() -> void:
+	name = "MidiDiagnostics"
+	_midi = get_node("/root/MidiInput")
+	var shade := ColorRect.new()
+	shade.color = Color("#080a0eea")
+	add_child(shade)
+	shade.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+
+	_panel = PanelContainer.new()
+	_panel.theme = Style.new().make_theme()
+	var surface := Finish.flat(Style.SURFACE, Style.LINE, 24, 2)
+	surface.set_content_margin_all(24)
+	_panel.add_theme_stylebox_override("panel", surface)
+	add_child(_panel)
+
+	var page := _column(_panel, 16)
+	var header := _row(page)
+	var title := _label(header, "MIDI → Диагностика", 36, Style.INK)
+	title.size_flags_horizontal = SIZE_EXPAND_FILL
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_close = HeaderButton.new()
+	_close.symbol = HeaderButton.Icon.CLOSE
+	header.add_child(_close)
+	_close.pressed.connect(func() -> void: closed.emit())
+
+	_scroll = ScrollContainer.new()
+	_scroll.size_flags_vertical = SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	page.add_child(_scroll)
+	var body := _column(_scroll, 15)
+	body.size_flags_horizontal = SIZE_EXPAND_FILL
+	_build_connection(body)
+	body.add_child(HSeparator.new())
+	_build_monitor(body)
+
+	_midi.connection_changed.connect(_connection_changed)
+	_midi.permission_changed.connect(_refresh_controls)
+	_midi.scan_changed.connect(_refresh_controls)
+	_midi.devices_changed.connect(_refresh_devices)
+	_midi.recoverable_error.connect(_show_notice)
+	_midi.device_disconnected.connect(_show_notice)
+	_midi.note_on.connect(_on_note_on)
+	_midi.note_off.connect(_on_note_off)
+	_midi.control_change.connect(_on_control_change)
+	resized.connect(_layout)
+	_layout()
+
+
+func _build_connection(body: VBoxContainer) -> void:
+	_label(body, "MIDI подключение", 30, Style.INK)
+	_status = _label(body, "", 26, Style.ICON)
+	_instrument = _label(body, "", 25, Style.INK)
+	_notice = _label(body, "", 23, Style.MUTED)
+	_notice.hide()
+	_permission = _button(body, "Разрешить поиск устройств", _midi.request_permissions)
+	_settings = _button(body, "Открыть настройки Android", _midi.open_app_settings)
+	_scan = _button(body, "Найти устройства", _scan_pressed)
+
+	_devices = ItemList.new()
+	_devices.custom_minimum_size.y = 132
+	_devices.add_theme_font_size_override("font_size", 25)
+	_devices.add_theme_constant_override("v_separation", 13)
+	_devices.item_selected.connect(func(_index: int) -> void: _refresh_controls())
+	body.add_child(_devices)
+	var actions := _row(body)
+	_connect = _button(actions, "Подключиться", _connect_pressed)
+	_disconnect = _button(actions, "Отключиться", _midi.disconnect_device)
+	_label(body, "Перед подключением закрой Roland Piano App или отключи в нём соединение с пианино.",
+		22, Style.MUTED)
+
+
+func _build_monitor(body: VBoxContainer) -> void:
+	_label(body, "Входящий сигнал", 30, Style.INK)
+	var note := _row(body)
+	_pitch = _label(note, "—", 67, Style.INK)
+	_pitch.custom_minimum_size.x = 150
+	_note_data = _label(note, "", 27, Style.INK)
+	_note_data.size_flags_horizontal = SIZE_EXPAND_FILL
+	_note_data.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_held_label = _label(body, "", 25, Style.INK)
+	_sustain_label = _label(body, "", 25, Style.INK)
+
+	body.add_child(HSeparator.new())
+	var log_header := _row(body)
+	var log_title := _label(log_header, "Недавние события", 29, Style.INK)
+	log_title.size_flags_horizontal = SIZE_EXPAND_FILL
+	log_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_clear = _button(log_header, "Очистить журнал", _clear_log)
+	_clear.size_flags_horizontal = SIZE_SHRINK_END
+	_log = RichTextLabel.new()
+	_log.custom_minimum_size.y = 190
+	_log.add_theme_color_override("default_color", Style.INK)
+	_log.add_theme_font_size_override("normal_font_size", 22)
+	_log.selection_enabled = true
+	_log.scroll_following = true
+	body.add_child(_log)
+	_reset_live()
+	_clear_log()
+
+
+func open() -> void:
+	_reset_live()
+	_clear_log()
+	_notice.hide()
+	show()
+	_layout()
+	_scroll.scroll_vertical = 0
+	_midi.open_diagnostics()
+	_refresh_devices()
+	_close.grab_focus()
+
+
+func close() -> void:
+	_midi.close_diagnostics()
+	_reset_live()
+	_clear_log()
+	hide()
+
+
+func _input(event: InputEvent) -> void:
+	if is_visible_in_tree() and event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		closed.emit()
+
+
+func _layout() -> void:
+	var bounds := Finish.safe_bounds(self).grow(-22.0)
+	_panel.size = Vector2(minf(740.0, bounds.size.x), bounds.size.y)
+	_panel.position = bounds.get_center() - _panel.size * 0.5
+
+
+func _scan_pressed() -> void:
+	_notice.hide()
+	if _midi.scanning:
+		_midi.stop_scan()
+	else:
+		_midi.start_scan()
+
+
+func _connect_pressed() -> void:
+	var selection := _devices.get_selected_items()
+	if not selection.is_empty():
+		_notice.hide()
+		_midi.connect_device(_devices.get_item_metadata(selection[0]))
+
+
+func _refresh_devices() -> void:
+	var selection := _devices.get_selected_items()
+	var previous: String = "" if selection.is_empty() else _devices.get_item_metadata(selection[0])
+	if not _midi.device_id.is_empty():
+		previous = _midi.device_id
+	_devices.clear()
+	for device in _midi.devices:
+		var caption := "%s · %s" % [device.name, device.transport]
+		if device.state == "connected" or device.state == "connecting":
+			caption += " · " + STATES[device.state]
+		var index := _devices.add_item(caption)
+		_devices.set_item_metadata(index, device.id)
+		_devices.set_item_tooltip(index, caption)
+		if device.id == previous:
+			_devices.select(index)
+	if _devices.item_count == 1 and not _midi.scanning:
+		_devices.select(0)
+	_refresh_controls()
+
+
+func _connection_changed(state: String, _id: String, _instrument_name: String) -> void:
+	if state != "connected":
+		_reset_live()
+	if state in ["checking", "connecting", "connected"]:
+		_notice.hide()
+	_refresh_controls()
+
+
+func _refresh_controls() -> void:
+	var state := _midi.state
+	var can_scan := _midi.permission == "granted" and state in ["idle", "error", "lost"]
+	var busy := state in ["connecting", "connected"]
+	_status.text = STATES.get(state, "")
+	if _midi.scanning:
+		_status.text = "Поиск устройств…"
+	if state == "unsupported":
+		_status.text += "\nДля приёма Bluetooth MIDI нужна версия для Android." if not OS.has_feature("android") else "\nПроверь поддержку Bluetooth LE и MIDI на устройстве."
+	_permission.visible = state == "permission"
+	_settings.visible = state == "permission" and _midi.permission == "denied"
+	_scan.visible = state not in ["checking", "unsupported", "permission"]
+	_scan.text = "Остановить поиск" if _midi.scanning else "Найти устройства"
+	_scan.disabled = not (can_scan or _midi.scanning)
+	_devices.visible = _scan.visible
+	_connect.get_parent().visible = _scan.visible
+	_connect.disabled = not can_scan or _devices.get_selected_items().is_empty()
+	_disconnect.disabled = not busy
+	_disconnect.text = "Отменить" if state == "connecting" else "Отключиться"
+	var selection := _devices.get_selected_items()
+	_instrument.text = ""
+	if not _midi.device_name.is_empty():
+		_instrument.text = "%s · Bluetooth" % _midi.device_name
+	elif not selection.is_empty():
+		var id: String = _devices.get_item_metadata(selection[0])
+		for device in _midi.devices:
+			if device.id == id:
+				_instrument.text = "%s · %s" % [device.name, device.transport]
+				break
+	_instrument.visible = not _instrument.text.is_empty()
+
+
+func _show_notice(reason: String) -> void:
+	_notice.text = MESSAGES.get(reason.get_slice(":", 0), "Ошибка Android MIDI.")
+	if reason.contains(":"):
+		_notice.text += " Код Android %s." % reason.get_slice(":", 1)
+	_notice.show()
+
+
+func _on_note_on(note: int, velocity: int, channel: int, timestamp_ns: int) -> void:
+	if not visible:
+		return
+	_held[Vector2i(channel, note)] = true
+	_show_note("Note On", note, velocity, channel, timestamp_ns)
+
+
+func _on_note_off(note: int, velocity: int, channel: int, timestamp_ns: int) -> void:
+	if not visible:
+		return
+	_held.erase(Vector2i(channel, note))
+	_show_note("Note Off", note, velocity, channel, timestamp_ns)
+
+
+func _show_note(kind: String, note: int, velocity: int, channel: int, timestamp_ns: int) -> void:
+	_pitch.text = _note_name(note)
+	_note_data.text = "%s · MIDI %d\nVelocity %d · Channel %d" % [kind, note, velocity, channel]
+	_held_label.text = "Удерживается клавиш: %d" % _held.size()
+	_append_event("%s   %s   %d   Vel %d   Ch %d" % [kind, _pitch.text, note, velocity, channel], timestamp_ns)
+
+
+func _on_control_change(controller: int, value: int, channel: int, timestamp_ns: int) -> void:
+	if not visible or controller != 64:
+		return
+	_sustain[channel] = value
+	var pedal := "On" if value >= 64 else "Off"
+	var down := false
+	for reading in _sustain.values():
+		down = down or reading >= 64
+	_sustain_label.text = "Sustain: %s · CC64 %d · Ch %d" % ["On" if down else "Off", value, channel]
+	_append_event("CC64   Sustain %s   %d   Ch %d" % [pedal, value, channel], timestamp_ns)
+
+
+func _reset_live() -> void:
+	_held.clear()
+	_sustain.clear()
+	_pitch.text = "—"
+	_note_data.text = "Ожидание MIDI"
+	_held_label.text = "Удерживается клавиш: 0"
+	_sustain_label.text = "Sustain: Off"
+
+
+func _clear_log() -> void:
+	_first_timestamp = -1
+	_events.clear()
+	_log.text = ""
+	_clear.disabled = true
+
+
+func _append_event(description: String, timestamp_ns: int) -> void:
+	if _first_timestamp == -1:
+		_first_timestamp = timestamp_ns
+	@warning_ignore("integer_division")
+	var ms := (timestamp_ns - _first_timestamp) / 1_000_000
+	@warning_ignore("integer_division")
+	var stamp := "%s%d.%03d" % ["-" if ms < 0 else "+", absi(ms) / 1_000, absi(ms) % 1_000]
+	_events.append("%s   %s" % [stamp, description])
+	if _events.size() > LOG_LIMIT:
+		_events.pop_front()
+	_log.text = "\n".join(_events)
+	_clear.disabled = false
+
+
+static func _note_name(note: int) -> String:
+	@warning_ignore("integer_division")
+	return "%s%d" % [PITCHES[note % 12], note / 12 - 1]
+
+
+func _column(parent: Container, separation: int) -> VBoxContainer:
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", separation)
+	parent.add_child(column)
+	return column
+
+
+func _row(parent: Container) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	parent.add_child(row)
+	return row
+
+
+func _label(parent: Container, caption: String, points: int, color: Color) -> Label:
+	var label := Finish.label(caption, points, color)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	parent.add_child(label)
+	return label
+
+
+func _button(parent: Container, caption: String, action: Callable) -> Button:
+	var button := Button.new()
+	button.theme_type_variation = &"Choice"
+	button.text = caption
+	button.custom_minimum_size.y = 62
+	button.size_flags_horizontal = SIZE_EXPAND_FILL
+	button.add_theme_font_size_override("font_size", 23)
+	button.pressed.connect(action)
+	parent.add_child(button)
+	return button

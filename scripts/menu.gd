@@ -10,6 +10,7 @@ const Triads := preload("res://scripts/triad_training.gd")
 const Settings := preload("res://scripts/settings.gd")
 const PianoAudio := preload("res://scripts/piano_audio.gd")
 const Credits := preload("res://scripts/credits.gd")
+const MidiDiagnostics := preload("res://scripts/midi_diagnostics.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
 const Intervals := preload("res://scripts/interval_recognition.gd")
 const IntervalPreview := preload("res://scripts/interval_preview.gd")
@@ -56,6 +57,7 @@ var _info: Button
 var _sound: Button
 var _back: Button
 var _credits: Credits
+var _midi_diagnostics: MidiDiagnostics
 var _home_scroll: ScrollContainer
 var _scroll: ScrollContainer
 var _settings_pages: Dictionary[Settings.Mode, VBoxContainer]
@@ -184,6 +186,13 @@ func _ready() -> void:
 	add_child(_credits)
 	_credits.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	_credits.closed.connect(close_credits)
+	_credits.midi_diagnostics_requested.connect(_open_midi_diagnostics)
+
+	_midi_diagnostics = MidiDiagnostics.new()
+	_midi_diagnostics.hide()
+	add_child(_midi_diagnostics)
+	_midi_diagnostics.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_midi_diagnostics.closed.connect(close_midi_diagnostics)
 
 	resized.connect(_layout)
 	visibility_changed.connect(_layout)
@@ -935,6 +944,19 @@ func close_credits() -> bool:
 		return false
 	_credits.hide()
 	_info.grab_focus()
+	return true
+
+
+func _open_midi_diagnostics() -> void:
+	_credits.hide()
+	_midi_diagnostics.open()
+
+
+func close_midi_diagnostics() -> bool:
+	if not _midi_diagnostics.visible:
+		return false
+	_midi_diagnostics.close()
+	_credits.open()
 	return true
 
 

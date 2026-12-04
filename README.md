@@ -1,6 +1,6 @@
 # Nik's Piano
 
-Nik's Piano 0.7.15 is an offline piano, music trainer, and chord progression editor built with Godot 4.7.2 and GDScript. It uses the Compatibility renderer, with portrait note training, Circle of Fifths, and Harmony Lab, and landscape piano practice.
+Nik's Piano 0.7.16 is an offline piano, music trainer, and chord progression editor built with Godot 4.7.2 and GDScript. It uses the Compatibility renderer, with portrait note training, Circle of Fifths, and Harmony Lab, and landscape piano practice.
 
 ## Run on Windows
 
@@ -132,18 +132,28 @@ The acoustic recordings are adapted from [Salamander Grand Piano V3](https://git
 
 The [Bravura music font](https://github.com/steinbergmedia/bravura) is bundled under the [SIL Open Font License 1.1](assets/Bravura-LICENSE.txt). The information button in the menu opens the offline credits. Android exports include the original [Godot license](assets/Godot-LICENSE.txt) and [copyright notices](assets/Godot-COPYRIGHT.txt) from the engine revision used for 0.5.1.
 
-## Build and install the Android debug APK
+## Bluetooth MIDI diagnostics
 
-The debug build supports ARM64 phones with OpenGL ES 3.0 running Android 7.0 (API 24) or newer.
+Open **Об игре → MIDI → Диагностика**. Grant the requested permission, choose **Найти устройства**, select a Bluetooth MIDI instrument, and choose **Подключиться**. If using a Roland FP-30X, first close Roland Piano App or disconnect the instrument in that app.
 
-Install the Android export templates matching Godot 4.7.2, OpenJDK 17, and the Android SDK. Set the JDK and SDK paths in **Editor Settings → Export → Android** and configure a local debug keystore if needed. See [Godot's Android export guide](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_android.html). Run from the checkout root in PowerShell.
+The [Godot Android Plugin v2](https://docs.godotengine.org/en/4.7/tutorials/platform/android/android_plugin.html) discovers the standard BLE MIDI service and lists Bluetooth MIDI 1.0 devices that Android already exposes. It uses [Android MidiManager](https://developer.android.com/reference/android/media/midi/MidiManager) to open the instrument and attach a receiver to its first usable MIDI output port. Scans stop after 12 seconds and connection attempts time out after 18 seconds. Leaving the screen or backgrounding the app ends the session. Reconnect from diagnostics when ready.
+
+The monitor shows Note On, Note Off (including Note On with zero velocity) and CC64 sustain. Its 40-entry in-memory log uses elapsed seconds and milliseconds from the first logged event. The bridge preserves Android's monotonic MIDI timestamp in nanoseconds and uses the local monotonic clock when Android supplies zero. On Windows the diagnostics page displays its Android requirement.
+
+## Build the Android debug APK
+
+The debug build supports ARM64 phones with OpenGL ES 3.0 running Android 7.0 (API 24) or newer. Install OpenJDK 17, the export templates matching Godot 4.7.2, and Android SDK Platform 36, Build-Tools 36.1.0, Platform-Tools and NDK 29.0.14206865. Accept the SDK licenses. Set the JDK and SDK paths in **Editor Settings → Export → Android** and use the same local debug keystore as the APK you plan to upgrade. Install the matching Gradle template through **Project → Install Android Build Template**. Set `JAVA_HOME` and `ANDROID_HOME` for the terminal using the same JDK and SDK installations. See [Godot's Android export guide](https://docs.godotengine.org/en/4.7/tutorials/export/exporting_for_android.html).
+
+Run from the checkout root in PowerShell.
 
 ```powershell
 $godot = 'C:\path\to\Godot_v4.7.2-stable_win64_console.exe'
+& .\android\build\gradlew.bat -p native/bluetooth_midi testReleaseUnitTest stageGodotPlugin
 New-Item -ItemType Directory -Force -Path builds/android | Out-Null
-& $godot --headless --editor --import --path .
-& $godot --headless --path . --export-debug Android builds/android/NiksPiano-0.7.15-chords-debug.apk
+& $godot --headless --path . --export-debug Android builds/android/NiksPiano-0.7.16-midi-diagnostics-debug.apk
 ```
+
+To sign with both APK Signature Scheme v2 and v3, run `apksigner sign --ks <debug-keystore> --ks-key-alias <alias> --v2-signing-enabled true --v3-signing-enabled true <apk>` with the same keystore selected for the Godot export. Verify with `apksigner verify --verbose --print-certs <apk>`.
 
 Copy the resulting APK to the phone and open it in the file manager. If prompted, allow installation from that file manager, then tap **Install**. Open **Nik's Piano** from the launcher.
 
@@ -158,6 +168,7 @@ $godot = 'C:\path\to\Godot_v4.7.2-stable_win64_console.exe'
 & $godot --headless --editor --import --path .
 & $godot --headless --path . --quit-after 10
 & $godot --headless --path . --script tests/workspace_smoke.gd
+& $godot --headless --path . --script tests/midi_diagnostics_smoke.gd
 & $godot --headless --path . --script tests/melodic_reading_smoke.gd
 & $godot --path . --resolution 320x640 --script tests/melodic_reading_smoke.gd
 foreach ($size in '320x640', '360x732', '360x800', '405x720', '405x900', '800x1060') {

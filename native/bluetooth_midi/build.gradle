@@ -1,0 +1,37 @@
+plugins {
+    id 'com.android.library' version '8.6.1'
+}
+
+android {
+    namespace 'com.abadonael.nikspiano.midi'
+    compileSdk 36
+
+    defaultConfig {
+        minSdk 24
+        consumerProguardFiles 'consumer-rules.pro'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// Use the very same Godot API as the game template without bundling it into the plugin.
+def godotTemplate = file('../../android/build/libs/debug/godot-lib.template_debug.aar')
+def extractGodotApi = tasks.register('extractGodotApi', Copy) {
+    inputs.file(godotTemplate)
+    from({ zipTree(godotTemplate) }) { include 'classes.jar' }
+    into layout.buildDirectory.dir('godot-api')
+}
+
+dependencies {
+    compileOnly files(layout.buildDirectory.file('godot-api/classes.jar')).builtBy(extractGodotApi)
+    testImplementation 'junit:junit:4.13.2'
+}
+
+tasks.register('stageGodotPlugin', Copy) {
+    dependsOn 'assembleRelease'
+    from layout.buildDirectory.file('outputs/aar/bluetooth-midi-release.aar')
+    into file('../../addons/bluetooth_midi')
+    rename { 'bluetooth-midi.aar' }
+}

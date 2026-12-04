@@ -26,3 +26,7 @@ __pycache__/
 *.pem
 *.key
 keystore.properties
+/android/
+/addons/bluetooth_midi/bluetooth-midi.aar
+/native/bluetooth_midi/.gradle/
+/native/bluetooth_midi/build/

@@ -1,9 +1,11 @@
 extends Control
 
 signal closed
+signal midi_diagnostics_requested
 
 const Finish := preload("res://scripts/finish.gd")
 const HeaderButton := preload("res://scripts/header_button.gd")
+const Style := preload("res://scripts/workspace_style.gd")
 const PADDING := 42.0
 
 var _card: Panel
@@ -56,6 +58,15 @@ func _ready() -> void:
 	_scroll.add_child(_body)
 	_add_line("Nik's Piano", 42, Finish.WHITE, 0.85)
 	_add_line("Версия %s" % ProjectSettings.get_setting("application/config/version"), 26, Finish.MUTED)
+	var midi := Button.new()
+	midi.name = "MidiDiagnosticsLink"
+	midi.text = "MIDI → Диагностика"
+	midi.custom_minimum_size.y = 64
+	midi.theme = Style.new().make_theme()
+	midi.theme_type_variation = &"Navigation"
+	midi.add_theme_font_size_override("font_size", 25)
+	midi.pressed.connect(func() -> void: midi_diagnostics_requested.emit())
+	_body.add_child(midi)
 	_add_heading("ЗВУК")
 	_add_line("Salamander Grand Piano V3", 31, Finish.WHITE, 0.75)
 	_add_line("Автор — Alexander Holm. Репак FLAC, настройки строя и смещения начала семплов — ремап kinwie.")
