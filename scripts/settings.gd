@@ -10,6 +10,7 @@ const MelodicReading := preload("res://scripts/melodic_reading.gd")
 const KeyTraining := preload("res://scripts/key_signature_training.gd")
 const KeyReading := preload("res://scripts/key_signature_reading.gd")
 const Theory := preload("res://scripts/key_theory.gd")
+const Event := preload("res://scripts/musical_event.gd")
 
 enum Mode { STAFF, NAMES, CHORDS, FREE_PIANO, MELODIES, CIRCLE, HARMONY_LAB }
 
@@ -29,6 +30,7 @@ const LEGACY_OCTAVES := [4, 5, 2, 3]
 const EXPERIMENTAL_LIMITS := [Vector2i(0, 8), Vector2i(-1, 9), Vector2i(-3, 11), Vector2i(-5, 13), Vector2i(-7, 15)]
 
 var mode := Mode.STAFF
+var input_source := Event.Source.TOUCH
 var letter_names := false
 var staff_octaves := DEFAULT_STAFF_OCTAVES
 var staff_clefs := DEFAULT_STAFF_CLEFS
@@ -79,9 +81,11 @@ func load_settings() -> void:
 	var saved_mode: Variant = config.get_value("menu", "mode", fallback)
 	var naming: Variant = config.get_value("menu", "letter_names", false)
 	var sound: Variant = config.get_value("menu", "sound_enabled", true)
+	var saved_source: Variant = config.get_value("menu", "input_source", Event.Source.TOUCH)
 	mode = saved_mode as Mode if saved_mode is int and saved_mode in Mode.values() else fallback
 	letter_names = naming if naming is bool else false
 	sound_enabled = sound if sound is bool else true
+	input_source = Event.Source.MIDI if saved_source is int and saved_source == Event.Source.MIDI else Event.Source.TOUCH
 	_load_staff(config)
 	chord_mask = _load_mask(config, "chord_mask", Chords.ALL_GROUPS, Chords.DEFAULT_GROUPS)
 	_load_chord_training(config)
@@ -331,6 +335,7 @@ func save() -> void:
 	var config := ConfigFile.new()
 	config.load(_path)
 	config.set_value("menu", "mode", mode)
+	config.set_value("menu", "input_source", input_source)
 	config.set_value("menu", "letter_names", letter_names)
 	config.set_value("menu", "chord_mask", chord_mask)
 	config.set_value(CHORD_TRAINING_SECTION, "exercise", chord_training.mode)

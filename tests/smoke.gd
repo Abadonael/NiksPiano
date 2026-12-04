@@ -95,7 +95,8 @@ func _run() -> void:
 	expect(root.size.y > root.size.x, "staff mode stays in portrait")
 	expect(game._staff.target.octave == 3 and game._staff.target.clef == Notes.Clef.BASS
 		and game._octave.text == "Малая октава", "game uses enabled octave and clef")
-	expect(game._octave.get_global_rect().end.y <= game.size.y, "octave label fits below the keyboard")
+	expect(game._octave.get_global_rect().end.y < piano.get_global_rect().position.y,
+		"octave label fits above the keyboard")
 	expect(game._staff.get_global_rect().end.y < piano.position.y, "staff is above keyboard")
 	expect(piano.get_global_rect().end.x < game.size.x and piano.position.x < game.size.x * 0.03, "keyboard spans screen")
 	_check_gameplay_layout()
@@ -918,8 +919,9 @@ func _check_gameplay_layout() -> void:
 	expect(is_equal_approx(staff.position.y + staff._step_y(0), piano_y - 109.0 - lift),
 		"staff keeps its standard visual position when the notes fit")
 	expect(is_equal_approx(piano.position.y, piano_y)
-		and game._octave.position.y > piano.get_rect().end.y and game._octave.get_rect().end.y <= game.size.y,
-		"piano keeps its position and the octave name fits below it")
+		and is_equal_approx(game._octave.position.y, staff.position.y + staff.notation_bottom() + 10.0)
+		and game._octave.get_rect().end.y < piano.position.y,
+		"piano keeps its position and the octave name sits between the notation and keyboard")
 	var limits: Vector2i = Notes.REACH_LIMITS[app.preferences.staff_reach]
 	var half_space: float = staff._space / 2.0
 	expect(staff.position.y + staff._step_y(limits.y) - half_space > header_bottom

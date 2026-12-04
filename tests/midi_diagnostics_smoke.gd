@@ -17,18 +17,18 @@ func _run() -> void:
 	root.add_child(app)
 	await process_frame
 	var menu: Control = app.get_node("Menu")
-	var screen: Control = menu.get_node("MidiDiagnostics")
+	var screen: Control = app.get_node("MidiDiagnostics")
 	var info: Control = menu.get_node("Credits")
 	var input := root.get_node("MidiInput")
-	menu._info.pressed.emit()
-	var entry: Button = info.find_child("MidiDiagnosticsLink", true, false)
-	entry.pressed.emit()
+	menu._midi_entry.pressed.emit()
 	await process_frame
-	_check(screen.visible and not info.visible, "information menu opens diagnostics")
+	_check(screen.visible and not info.visible, "workspace opens the global MIDI panel")
 	_check(input.state == "unsupported" and screen._status.text.contains("Android"),
 		"desktop opens with an honest unsupported state")
 	_check(screen._pitch.text == "—" and screen._events.is_empty(), "opening has no fabricated events")
 	_check(screen._panel.get_rect().end.x <= screen.size.x, "panel fits the viewport")
+	screen._monitor_toggle.button_pressed = true
+	screen._monitor_toggle.pressed.emit()
 
 	# Feed the Godot bridge with synthetic callbacks. This test never opens native hardware.
 	input._set_permission("required")
@@ -87,9 +87,21 @@ func _run() -> void:
 	screen._clear.pressed.emit()
 	_check(screen._events.is_empty() and screen._clear.disabled, "clear log action")
 	app.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
-	_check(not screen.visible and info.visible and not input._open, "Android Back closes diagnostics and releases session")
-	info.closed.emit()
-	_check(menu.visible and not info.visible, "closing information returns to Workspace")
+	var session: int = input.session_id
+	_check(not screen.visible and menu.visible and input.state == "connected",
+		"Android Back returns to the workspace and keeps the connection")
+	menu._midi_entry.pressed.emit()
+	_check(screen.visible and input.session_id == session and screen._status.text == "Подключено",
+		"reopening uses the same connection")
+	app._close_midi_panel()
+	info.open()
+	var about_link: Button = info.find_child("MidiDiagnosticsLink", true, false)
+	about_link.pressed.emit()
+	_check(screen.visible and screen._monitor.visible and input.session_id == session,
+		"About opens diagnostics directly using the same connection")
+	app._close_midi_panel()
+	_check(info.visible and input.session_id == session and input.is_device_connected(),
+		"closing diagnostics returns to About without disconnecting the instrument")
 	print("MIDI diagnostics: %d checks, %d failures" % [_checks, _failures])
 	quit(int(_failures > 0))
 

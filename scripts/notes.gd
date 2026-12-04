@@ -28,13 +28,16 @@ class Pitch:
 	var clef: Clef
 	var midi: int
 	var step: int
+	var accidental: int
 
-	func _init(pitch_octave: int, pitch_letter: int, pitch_clef: Clef, pitch_midi: int, pitch_step: int) -> void:
+	func _init(pitch_octave: int, pitch_letter: int, pitch_clef: Clef, pitch_midi: int, pitch_step: int,
+			pitch_accidental := 0) -> void:
 		octave = pitch_octave
 		letter = pitch_letter
 		clef = pitch_clef
 		midi = pitch_midi
 		step = pitch_step
+		accidental = pitch_accidental
 
 
 class StaffPool:
@@ -64,6 +67,20 @@ static func diatonic_step(octave: int, letter: int, clef: Clef) -> int:
 
 static func written_pitch(octave: int, letter: int, clef: Clef) -> Pitch:
 	return Pitch.new(octave, letter, clef, midi_for(octave, letter), diatonic_step(octave, letter, clef))
+
+
+static func sharp_spelled_pitch(midi: int, clef: Clef) -> Pitch:
+	if midi < 0 or midi > 127:
+		return null
+	@warning_ignore("integer_division")
+	var octave := midi / Chords.PITCH_CLASSES - 1
+	var pitch_class := midi % Chords.PITCH_CLASSES
+	var letter := Chords.WHITE_PITCHES.find(pitch_class)
+	var accidental := 0
+	if letter == -1:
+		letter = Chords.WHITE_PITCHES.find(pitch_class - 1)
+		accidental = 1
+	return Pitch.new(octave, letter, clef, midi, diatonic_step(octave, letter, clef), accidental)
 
 
 static func ledger_steps(step: int) -> Array[int]:

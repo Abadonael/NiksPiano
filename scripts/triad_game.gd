@@ -101,6 +101,7 @@ func _show_question() -> void:
 	_feedback.text = ""
 	var question := _practice.question
 	_piano.visible = _practice.mode == Triads.Mode.CONSTRUCTION
+	_piano.midi_base = _practice.keyboard_base if _piano.visible else -1
 	_piano.clear_feedback()
 	_staff.show_triad(_practice.clef, question.pitches, _practice.visible_tones())
 	match _practice.mode:

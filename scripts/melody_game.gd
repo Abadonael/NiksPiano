@@ -148,6 +148,7 @@ func _next_exercise() -> void:
 
 func _show_exercise(exercise: Exercises.Exercise) -> void:
 	_progress.reset(exercise)
+	_piano.midi_base = Exercises.first_midi(exercise.clef) if exercise != null else -1
 	_staff.show_phrase(exercise)
 	var figure := exercise as Arpeggios.Figure
 	_arpeggio_heading.visible = figure != null

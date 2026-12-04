@@ -8,6 +8,7 @@ signal scroll_finished
 const Chords := preload("res://scripts/chords.gd")
 const Finish := preload("res://scripts/finish.gd")
 const PianoAudio := preload("res://scripts/piano_audio.gd")
+const InputService := preload("res://scripts/musical_input.gd")
 const WHITE_COUNT := 52
 const BLACK_WIDTH := 0.61
 const BLACK_HEIGHT := 0.67
@@ -62,6 +63,8 @@ func _init() -> void:
 
 func _ready() -> void:
 	set_process(false)
+	var musical_input: InputService = get_node("/root/MusicalInput")
+	note_pressed.connect(musical_input.touch_pitch.unbind(1))
 	_white = Finish.metal(Color("#fcfcfe"), Color("#d9dde4"), Color("#ffffff"), 7.0)
 	_black = Finish.metal(Color("#292a2c"), Color("#070809"), Color("#55575c"), 8.0)
 	_white_down = Finish.metal(Color("#cbd0d7"), Color("#a2aab5"), Color("#e5e8ed"), 7.0)

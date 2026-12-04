@@ -1,6 +1,6 @@
 # Nik's Piano
 
-Nik's Piano 0.7.16 is an offline piano, music trainer, and chord progression editor built with Godot 4.7.2 and GDScript. It uses the Compatibility renderer, with portrait note training, Circle of Fifths, and Harmony Lab, and landscape piano practice.
+Nik's Piano 0.7.17 is an offline piano, music trainer, and chord progression editor built with Godot 4.7.2 and GDScript. It uses the Compatibility renderer, with portrait note training, Circle of Fifths, and Harmony Lab, and landscape piano practice.
 
 ## Run on Windows
 
@@ -132,13 +132,17 @@ The acoustic recordings are adapted from [Salamander Grand Piano V3](https://git
 
 The [Bravura music font](https://github.com/steinbergmedia/bravura) is bundled under the [SIL Open Font License 1.1](assets/Bravura-LICENSE.txt). The information button in the menu opens the offline credits. Android exports include the original [Godot license](assets/Godot-LICENSE.txt) and [copyright notices](assets/Godot-COPYRIGHT.txt) from the engine revision used for 0.5.1.
 
-## Bluetooth MIDI diagnostics
+## Bluetooth MIDI keyboard
 
-Open **Об игре → MIDI → Диагностика**. Grant the requested permission, choose **Найти устройства**, select a Bluetooth MIDI instrument, and choose **Подключиться**. If using a Roland FP-30X, first close Roland Piano App or disconnect the instrument in that app.
+On Android, open **Инструменты → MIDI-клавиатура** from the Workspace. Grant the requested permission, choose **Найти устройства**, select a Bluetooth MIDI instrument, and choose **Подключиться**. If using a Roland FP-30X, first close Roland Piano App or disconnect the instrument in that app.
 
-The [Godot Android Plugin v2](https://docs.godotengine.org/en/4.7/tutorials/platform/android/android_plugin.html) discovers the standard BLE MIDI service and lists Bluetooth MIDI 1.0 devices that Android already exposes. It uses [Android MidiManager](https://developer.android.com/reference/android/media/midi/MidiManager) to open the instrument and attach a receiver to its first usable MIDI output port. Scans stop after 12 seconds and connection attempts time out after 18 seconds. Leaving the screen or backgrounding the app ends the session. Reconnect from diagnostics when ready.
+Choose **Экран** or **MIDI** in the connection panel. The preference applies to **По нотному стану** and **По названию**. Staff Reading requires the written pitch and octave. It shows the latest wrong MIDI pitch in red, using a sharp for black keys, or names the played and expected pitches when the notation would not fit. Note Names accepts the natural note in any octave. A correct answer advances after the feedback, and the next answer needs a fresh key press.
 
-The monitor shows Note On, Note Off (including Note On with zero velocity) and CC64 sustain. Its 40-entry in-memory log uses elapsed seconds and milliseconds from the first logged event. The bridge preserves Android's monotonic MIDI timestamp in nanoseconds and uses the local monotonic clock when Android supplies zero. On Windows the diagnostics page displays its Android requirement.
+The connection stays open across app screens and has a manual disconnect action. Android backgrounding ends the connection. If the instrument disconnects during an exercise, reconnect or choose **Играть на экране** to continue the same question.
+
+The [Godot Android Plugin v2](https://docs.godotengine.org/en/4.7/tutorials/platform/android/android_plugin.html) discovers the standard BLE MIDI service and lists Bluetooth MIDI 1.0 devices that Android already exposes. It uses [Android MidiManager](https://developer.android.com/reference/android/media/midi/MidiManager) to open the instrument and attach a receiver to its first usable MIDI output port. Scans stop after 12 seconds and connection attempts time out after 18 seconds.
+
+Open **Диагностика** in the connection panel to inspect Note On, Note Off (including Note On with zero velocity) and CC64 sustain. Its 40-entry in-memory log uses elapsed seconds and milliseconds from the first logged event. The bridge preserves Android's monotonic MIDI timestamp in nanoseconds and uses the local monotonic clock when Android supplies zero.
 
 ## Build the Android debug APK
 
@@ -150,7 +154,7 @@ Run from the checkout root in PowerShell.
 $godot = 'C:\path\to\Godot_v4.7.2-stable_win64_console.exe'
 & .\android\build\gradlew.bat -p native/bluetooth_midi testReleaseUnitTest stageGodotPlugin
 New-Item -ItemType Directory -Force -Path builds/android | Out-Null
-& $godot --headless --path . --export-debug Android builds/android/NiksPiano-0.7.16-midi-diagnostics-debug.apk
+& $godot --headless --path . --export-debug Android builds/android/NiksPiano-0.7.17-midi-ui-polish-debug.apk
 ```
 
 To sign with both APK Signature Scheme v2 and v3, run `apksigner sign --ks <debug-keystore> --ks-key-alias <alias> --v2-signing-enabled true --v3-signing-enabled true <apk>` with the same keystore selected for the Godot export. Verify with `apksigner verify --verbose --print-certs <apk>`.
@@ -169,6 +173,11 @@ $godot = 'C:\path\to\Godot_v4.7.2-stable_win64_console.exe'
 & $godot --headless --path . --quit-after 10
 & $godot --headless --path . --script tests/workspace_smoke.gd
 & $godot --headless --path . --script tests/midi_diagnostics_smoke.gd
+& $godot --headless --path . --script tests/musical_input_smoke.gd
+& $godot --headless --path . --script tests/midi_ui_smoke.gd
+foreach ($size in @('320x640', '360x800', '405x720', '405x900')) {
+    & $godot --path . --resolution $size --script tests/midi_ui_smoke.gd
+}
 & $godot --headless --path . --script tests/melodic_reading_smoke.gd
 & $godot --path . --resolution 320x640 --script tests/melodic_reading_smoke.gd
 foreach ($size in '320x640', '360x732', '360x800', '405x720', '405x900', '800x1060') {

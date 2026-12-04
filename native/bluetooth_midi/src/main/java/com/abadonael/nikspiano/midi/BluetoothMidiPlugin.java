@@ -76,10 +76,12 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
     private volatile String permission = "required";
     private volatile String state = "unsupported";
     private volatile String devices = "[]";
+    private volatile int activeSession;
     // All scan, connection and discovery state below belongs to the worker.
     private boolean foreground;
-    private boolean diagnosticsOpen;
+    private boolean serviceActive;
     private int nextId;
+    private int nextSession;
     private MidiManager.DeviceCallback midiObserver;
     private BroadcastReceiver bluetoothObserver;
     private Scan activeScan;
@@ -99,10 +101,11 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
         signals.add(new SignalInfo("devices_changed", String.class));
         signals.add(new SignalInfo("permission_changed", String.class));
         signals.add(new SignalInfo("scan_changed", Boolean.class));
-        signals.add(new SignalInfo("connection_changed", String.class, String.class, String.class));
+        signals.add(new SignalInfo("connection_changed", String.class, String.class, String.class, Integer.class));
         signals.add(new SignalInfo("device_disconnected", String.class));
         signals.add(new SignalInfo("recoverable_error", String.class));
-        signals.add(new SignalInfo("midi_message", Integer.class, Integer.class, Integer.class, Long.class));
+        signals.add(new SignalInfo("midi_message", Integer.class, Integer.class, Integer.class,
+                Long.class, Long.class, Integer.class));
         return signals;
     }
 
@@ -151,18 +154,13 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
     @UsedByGodot public String get_permission_status() { return permission; }
     @UsedByGodot public String get_available_devices() { return devices; }
     @UsedByGodot public String get_connection_status() { return state; }
+    @UsedByGodot public int get_active_session() { return activeSession; }
+    @UsedByGodot public long get_monotonic_time_ns() { return System.nanoTime(); }
 
-    @UsedByGodot public void open_diagnostics() {
+    @UsedByGodot public void activate_service() {
         worker.post(() -> {
-            diagnosticsOpen = true;
+            serviceActive = true;
             activate();
-        });
-    }
-
-    @UsedByGodot public void close_diagnostics() {
-        worker.post(() -> {
-            diagnosticsOpen = false;
-            deactivate(null);
         });
     }
 
@@ -222,12 +220,12 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
     }
 
     private boolean available() {
-        return !destroyed && foreground && diagnosticsOpen && supported;
+        return !destroyed && foreground && serviceActive && supported;
     }
 
     private void activate() {
         if (!available()) {
-            if (diagnosticsOpen && !supported) {
+            if (serviceActive && !supported) {
                 setState("unsupported");
             }
             return;
@@ -572,6 +570,7 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
             }
             attempt.port.connect(attempt.receiver);
             worker.removeCallbacks(attempt.timeout);
+            activeSession = attempt.session;
             setState("connected");
         } catch (RuntimeException failure) {
             operationFailed("no_output", failure);
@@ -590,6 +589,7 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
             return;
         }
         connection = null;
+        activeSession = 0;
         worker.removeCallbacks(closing.timeout);
         if (closing.port != null) {
             closing.port.disconnect(closing.receiver);
@@ -627,7 +627,8 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
     private void setState(String value) {
         state = value;
         Candidate target = connection == null ? null : connection.target;
-        send("connection_changed", value, target == null ? "" : target.id, target == null ? "" : target.name());
+        send("connection_changed", value, target == null ? "" : target.id,
+                target == null ? "" : target.name(), activeSession);
         publishDevices();
     }
 
@@ -661,6 +662,7 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
 
     private final class Connection {
         final Candidate target;
+        final int session = ++nextSession;
         final Runnable timeout = () -> failConnection("connect_timeout");
         MidiDevice device;
         MidiOutputPort port;
@@ -669,11 +671,15 @@ public final class BluetoothMidiPlugin extends GodotPlugin {
             private MidiStreamParser parser = newParser();
 
             private MidiStreamParser newParser() {
-                return new MidiStreamParser((status, data1, data2, timestamp) -> worker.post(() -> {
-                    if (connection == Connection.this && "connected".equals(state)) {
-                        BluetoothMidiPlugin.this.send("midi_message", status, data1, data2, timestamp);
-                    }
-                }));
+                return new MidiStreamParser((status, data1, data2, timestamp) -> {
+                    long received = System.nanoTime();
+                    worker.post(() -> {
+                        if (connection == Connection.this && "connected".equals(state)) {
+                            BluetoothMidiPlugin.this.send("midi_message",
+                                    status, data1, data2, timestamp, received, session);
+                        }
+                    });
+                });
             }
 
             @Override public void onSend(byte[] bytes, int offset, int count, long timestamp) {

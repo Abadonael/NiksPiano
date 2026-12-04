@@ -44,6 +44,7 @@ func _ready() -> void:
 	add_child(_staff)
 	_scale_piano = MelodyPiano.new()
 	_scale_piano.name = "ScalePiano"
+	_scale_piano.midi_base = Exercises.FIRST_MIDI
 	_scale_piano.key_pressed.connect(_press_scale)
 	add_child(_scale_piano)
 	_action = Finish.action_button("Слушать", 22)

@@ -4,9 +4,11 @@ signal closed
 
 const Finish := preload("res://scripts/finish.gd")
 const HeaderButton := preload("res://scripts/header_button.gd")
-const InputBridge := preload("res://scripts/midi_input.gd")
+const Event := preload("res://scripts/musical_event.gd")
 const Style := preload("res://scripts/workspace_style.gd")
-const PITCHES := ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]
+const Settings := preload("res://scripts/settings.gd")
+const MidiBridge := preload("res://scripts/midi_input.gd")
+const InputService := preload("res://scripts/musical_input.gd")
 const LOG_LIMIT := 40
 const STATES := {
 	"unsupported": "Bluetooth MIDI недоступен",
@@ -31,12 +33,15 @@ const MESSAGES := {
 	"device_lost": "Устройство отключилось. Проверь питание и расстояние до пианино.",
 	"bluetooth_off": "Bluetooth отключён. Включи его и повтори подключение.",
 	"background": "MIDI-сеанс завершён при уходе из приложения. Подключись снова.",
+	"permission": "Разрешение Bluetooth отозвано. Восстанови его и подключись снова.",
 }
 
+var preferences: Settings
+
 var _panel: PanelContainer
-var _midi: InputBridge
 var _scroll: ScrollContainer
 var _close: HeaderButton
+var _source_buttons: Array[Button]
 var _status: Label
 var _instrument: Label
 var _notice: Label
@@ -46,6 +51,9 @@ var _scan: Button
 var _connect: Button
 var _disconnect: Button
 var _devices: ItemList
+var _connection_help: Label
+var _monitor_toggle: Button
+var _monitor: VBoxContainer
 var _pitch: Label
 var _note_data: Label
 var _held_label: Label
@@ -56,11 +64,11 @@ var _held: Dictionary[Vector2i, bool] = {}
 var _sustain: Dictionary[int, int] = {}
 var _events: Array[String] = []
 var _first_timestamp := -1
+@onready var _midi: MidiBridge = get_node("/root/MidiInput")
 
 
 func _ready() -> void:
 	name = "MidiDiagnostics"
-	_midi = get_node("/root/MidiInput")
 	var shade := ColorRect.new()
 	shade.color = Color("#080a0eea")
 	add_child(shade)
@@ -75,7 +83,7 @@ func _ready() -> void:
 
 	var page := _column(_panel, 16)
 	var header := _row(page)
-	var title := _label(header, "MIDI → Диагностика", 36, Style.INK)
+	var title := _label(header, "MIDI-клавиатура", 36, Style.INK)
 	title.size_flags_horizontal = SIZE_EXPAND_FILL
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_close = HeaderButton.new()
@@ -91,7 +99,11 @@ func _ready() -> void:
 	body.size_flags_horizontal = SIZE_EXPAND_FILL
 	_build_connection(body)
 	body.add_child(HSeparator.new())
-	_build_monitor(body)
+	_monitor_toggle = _button(body, "Диагностика", _toggle_monitor)
+	_monitor_toggle.toggle_mode = true
+	_monitor = _column(body, 15)
+	_build_monitor(_monitor)
+	_monitor.hide()
 
 	_midi.connection_changed.connect(_connection_changed)
 	_midi.permission_changed.connect(_refresh_controls)
@@ -99,15 +111,24 @@ func _ready() -> void:
 	_midi.devices_changed.connect(_refresh_devices)
 	_midi.recoverable_error.connect(_show_notice)
 	_midi.device_disconnected.connect(_show_notice)
-	_midi.note_on.connect(_on_note_on)
-	_midi.note_off.connect(_on_note_off)
-	_midi.control_change.connect(_on_control_change)
+	var input: InputService = get_node("/root/MusicalInput")
+	input.event_received.connect(_on_event)
 	resized.connect(_layout)
 	_layout()
 
 
 func _build_connection(body: VBoxContainer) -> void:
-	_label(body, "MIDI подключение", 30, Style.INK)
+	_label(body, "Источник ввода", 24, Style.INK)
+	var sources := _row(body)
+	sources.name = "InputSource"
+	var group := ButtonGroup.new()
+	for source: Event.Source in Event.Source.values():
+		var caption := "Экран" if source == Event.Source.TOUCH else "MIDI"
+		var button := _button(sources, caption, _select_source.bind(source))
+		button.toggle_mode = true
+		button.button_group = group
+		_source_buttons.append(button)
+
 	_status = _label(body, "", 26, Style.ICON)
 	_instrument = _label(body, "", 25, Style.INK)
 	_notice = _label(body, "", 23, Style.MUTED)
@@ -125,7 +146,7 @@ func _build_connection(body: VBoxContainer) -> void:
 	var actions := _row(body)
 	_connect = _button(actions, "Подключиться", _connect_pressed)
 	_disconnect = _button(actions, "Отключиться", _midi.disconnect_device)
-	_label(body, "Перед подключением закрой Roland Piano App или отключи в нём соединение с пианино.",
+	_connection_help = _label(body, "Если пианино занято другим приложением, отключи его там перед подключением.",
 		22, Style.MUTED)
 
 
@@ -158,23 +179,42 @@ func _build_monitor(body: VBoxContainer) -> void:
 	_clear_log()
 
 
-func open() -> void:
+func open(show_diagnostics := false) -> void:
 	_reset_live()
 	_clear_log()
-	_notice.hide()
+	for source in _source_buttons.size():
+		_source_buttons[source].set_pressed_no_signal(source == preferences.input_source)
+	_notice.visible = not _midi.last_notice.is_empty()
+	if _notice.visible:
+		_show_notice(_midi.last_notice)
 	show()
 	_layout()
 	_scroll.scroll_vertical = 0
-	_midi.open_diagnostics()
 	_refresh_devices()
+	_monitor_toggle.set_pressed_no_signal(show_diagnostics)
+	_toggle_monitor()
 	_close.grab_focus()
 
 
 func close() -> void:
-	_midi.close_diagnostics()
-	_reset_live()
-	_clear_log()
+	_monitor_toggle.set_pressed_no_signal(false)
+	_toggle_monitor()
 	hide()
+
+
+func _toggle_monitor() -> void:
+	_monitor.visible = _monitor_toggle.button_pressed
+	_layout()
+	if _monitor.visible:
+		_scroll.ensure_control_visible.call_deferred(_monitor_toggle)
+	else:
+		_reset_live()
+		_clear_log()
+
+
+func _select_source(source: Event.Source) -> void:
+	preferences.input_source = source
+	preferences.save()
 
 
 func _input(event: InputEvent) -> void:
@@ -185,7 +225,8 @@ func _input(event: InputEvent) -> void:
 
 func _layout() -> void:
 	var bounds := Finish.safe_bounds(self).grow(-22.0)
-	_panel.size = Vector2(minf(740.0, bounds.size.x), bounds.size.y)
+	var height := bounds.size.y if _monitor.visible else minf(820.0, bounds.size.y)
+	_panel.size = Vector2(minf(740.0, bounds.size.x), height)
 	_panel.position = bounds.get_center() - _panel.size * 0.5
 
 
@@ -243,14 +284,15 @@ func _refresh_controls() -> void:
 		_status.text += "\nДля приёма Bluetooth MIDI нужна версия для Android." if not OS.has_feature("android") else "\nПроверь поддержку Bluetooth LE и MIDI на устройстве."
 	_permission.visible = state == "permission"
 	_settings.visible = state == "permission" and _midi.permission == "denied"
-	_scan.visible = state not in ["checking", "unsupported", "permission"]
+	_scan.visible = can_scan or _midi.scanning
 	_scan.text = "Остановить поиск" if _midi.scanning else "Найти устройства"
-	_scan.disabled = not (can_scan or _midi.scanning)
-	_devices.visible = _scan.visible
-	_connect.get_parent().visible = _scan.visible
+	_devices.visible = _scan.visible and _devices.item_count > 0
+	_connect.visible = _devices.visible
 	_connect.disabled = not can_scan or _devices.get_selected_items().is_empty()
-	_disconnect.disabled = not busy
+	_disconnect.visible = busy
 	_disconnect.text = "Отменить" if state == "connecting" else "Отключиться"
+	_connect.get_parent().visible = _connect.visible or _disconnect.visible
+	_connection_help.visible = can_scan
 	var selection := _devices.get_selected_items()
 	_instrument.text = ""
 	if not _midi.device_name.is_empty():
@@ -271,30 +313,30 @@ func _show_notice(reason: String) -> void:
 	_notice.show()
 
 
-func _on_note_on(note: int, velocity: int, channel: int, timestamp_ns: int) -> void:
-	if not visible:
+func _on_event(event: Event) -> void:
+	if event.source != Event.Source.MIDI or not _monitor.is_visible_in_tree():
 		return
-	_held[Vector2i(channel, note)] = true
-	_show_note("Note On", note, velocity, channel, timestamp_ns)
-
-
-func _on_note_off(note: int, velocity: int, channel: int, timestamp_ns: int) -> void:
-	if not visible:
+	if event.kind == Event.Kind.CONTROL_CHANGE:
+		if event.controller == 64:
+			_show_sustain(event.control_value, event.channel, event.timestamp_ns)
 		return
-	_held.erase(Vector2i(channel, note))
-	_show_note("Note Off", note, velocity, channel, timestamp_ns)
+	var key := Vector2i(event.channel, event.midi_note)
+	var pressed := event.kind == Event.Kind.NOTE_ON
+	if pressed:
+		_held[key] = true
+	else:
+		_held.erase(key)
+	_show_note("Note On" if pressed else "Note Off", event.midi_note, event.velocity, event.channel, event.timestamp_ns)
 
 
 func _show_note(kind: String, note: int, velocity: int, channel: int, timestamp_ns: int) -> void:
-	_pitch.text = _note_name(note)
+	_pitch.text = Event.pitch_name(note)
 	_note_data.text = "%s · MIDI %d\nVelocity %d · Channel %d" % [kind, note, velocity, channel]
 	_held_label.text = "Удерживается клавиш: %d" % _held.size()
 	_append_event("%s   %s   %d   Vel %d   Ch %d" % [kind, _pitch.text, note, velocity, channel], timestamp_ns)
 
 
-func _on_control_change(controller: int, value: int, channel: int, timestamp_ns: int) -> void:
-	if not visible or controller != 64:
-		return
+func _show_sustain(value: int, channel: int, timestamp_ns: int) -> void:
 	_sustain[channel] = value
 	var pedal := "On" if value >= 64 else "Off"
 	var down := false
@@ -332,11 +374,6 @@ func _append_event(description: String, timestamp_ns: int) -> void:
 		_events.pop_front()
 	_log.text = "\n".join(_events)
 	_clear.disabled = false
-
-
-static func _note_name(note: int) -> String:
-	@warning_ignore("integer_division")
-	return "%s%d" % [PITCHES[note % 12], note / 12 - 1]
 
 
 func _column(parent: Container, separation: int) -> VBoxContainer:

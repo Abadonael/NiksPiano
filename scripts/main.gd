@@ -16,6 +16,12 @@ const FreePiano := preload("res://scripts/free_piano.gd")
 const FREE_SCENE := preload("res://free_piano.tscn")
 const PianoAudio := preload("res://scripts/piano_audio.gd")
 const HarmonyLab := preload("res://scripts/harmony_lab.gd")
+const MidiDiagnostics := preload("res://scripts/midi_diagnostics.gd")
+const Event := preload("res://scripts/musical_event.gd")
+const Finish := preload("res://scripts/finish.gd")
+const Style := preload("res://scripts/workspace_style.gd")
+const MidiBridge := preload("res://scripts/midi_input.gd")
+const Router := preload("res://scripts/input_router.gd")
 const CARBON := preload("res://assets/carbon.gdshader")
 const PRODUCT_TITLE := "Nik's Piano"
 
@@ -31,10 +37,20 @@ var _circle: CircleExplorer
 var _circle_practice: CirclePractice
 var _free_piano: FreePiano
 var _harmony_lab: HarmonyLab
+var _midi_panel: MidiDiagnostics
+var _midi_return_focus: Control
+var _midi_choice: PanelContainer
+var _midi_choice_label: Label
+var _midi_choice_connect: Button
+var _midi_choice_touch: Button
+var _midi_choice_shade: ColorRect
+var _pending_midi_start := false
 var _carbon: ShaderMaterial
 var _portrait_scale: Vector2i
 var _portrait_window: Rect2i
 var _android_window_mode: DisplayServer.WindowMode
+@onready var _midi: MidiBridge = get_node("/root/MidiInput")
+@onready var _router: Router = get_node("/root/InputRouter")
 
 
 func _ready() -> void:
@@ -61,6 +77,8 @@ func _ready() -> void:
 	_menu.preferences = preferences
 	_menu.audio = _audio
 	_menu.start_requested.connect(_show_game)
+	_menu.midi_requested.connect(_open_midi_panel)
+	_menu.midi_diagnostics_requested.connect(_open_midi_panel.bind(true))
 	add_child(_menu)
 	_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	background.hide()
@@ -132,13 +150,25 @@ func _ready() -> void:
 	_harmony_lab.hide()
 	add_child(_harmony_lab)
 	_harmony_lab.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_build_midi_choice()
+	_midi_panel = MidiDiagnostics.new()
+	_midi_panel.preferences = preferences
+	_midi_panel.hide()
+	_midi_panel.closed.connect(_close_midi_panel)
+	add_child(_midi_panel)
+	_midi_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_midi.connection_changed.connect(_refresh_midi_exercise.unbind(3))
 	get_tree().quit_on_go_back = false
 
 
 func _notification(what: int) -> void:
 	if what != NOTIFICATION_WM_GO_BACK_REQUEST:
 		return
-	if _harmony_lab != null and _harmony_lab.visible:
+	if _midi_panel != null and _midi_panel.visible:
+		_close_midi_panel()
+	elif _pending_midi_start:
+		_cancel_midi_start()
+	elif _harmony_lab != null and _harmony_lab.visible:
 		_harmony_lab.close_page()
 	elif _circle_practice != null and _circle_practice.visible:
 		_return_to_circle()
@@ -147,8 +177,6 @@ func _notification(what: int) -> void:
 			_show_menu()
 	elif not _menu.visible:
 		_show_menu()
-	elif _menu.close_midi_diagnostics():
-		return
 	elif not _menu.close_credits() and not _menu.close_settings():
 		get_tree().quit()
 
@@ -159,10 +187,15 @@ func _save_sound(enabled: bool) -> void:
 
 
 func _show_game() -> void:
-	if not _menu.visible:
+	if not _menu.visible or _midi_panel.visible:
 		return
-	if preferences.mode in [Settings.Mode.STAFF, Settings.Mode.NAMES] and not _game.start(preferences):
-		return
+	if preferences.mode in [Settings.Mode.STAFF, Settings.Mode.NAMES]:
+		if preferences.input_source == Event.Source.MIDI and not _midi.is_device_connected():
+			_pending_midi_start = true
+			_show_midi_choice(true)
+			return
+		if not _game.start(preferences):
+			return
 	if (preferences.mode == Settings.Mode.MELODIES and preferences.melody_kind == MelodyExercises.Kind.PHRASE
 			and not _melody_game.start_melodic_reading(preferences.melodic_reading)):
 		return
@@ -209,6 +242,9 @@ func _show_game() -> void:
 
 
 func _show_menu() -> void:
+	if _midi_panel.visible:
+		return
+	_hide_midi_choice()
 	if _circle.visible:
 		_circle.hide()
 	elif _free_piano.visible:
@@ -237,6 +273,137 @@ func _show_menu() -> void:
 		_game.stop()
 		_game.hide()
 	_menu.show()
+
+
+func _open_midi_panel(show_diagnostics := false) -> void:
+	if _midi_panel.visible:
+		return
+	_midi_return_focus = get_viewport().gui_get_focus_owner()
+	_hide_midi_choice()
+	_router.set_suspended(true)
+	_midi_panel.open(show_diagnostics)
+
+
+func _close_midi_panel() -> void:
+	_midi_panel.close()
+	if _pending_midi_start:
+		_pending_midi_start = false
+		_show_game()
+	elif _game.visible and _game.uses_midi() and preferences.input_source == Event.Source.TOUCH:
+		_game.resume_on_screen()
+	else:
+		_refresh_midi_exercise()
+	_router.set_suspended(false)
+	if is_instance_valid(_midi_return_focus) and _midi_return_focus.is_visible_in_tree():
+		_midi_return_focus.grab_focus()
+
+
+func _build_midi_choice() -> void:
+	_midi_choice_shade = ColorRect.new()
+	_midi_choice_shade.color = Color("#080a0eca")
+	add_child(_midi_choice_shade)
+	_midi_choice_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	_midi_choice = PanelContainer.new()
+	_midi_choice.name = "MidiChoice"
+	_midi_choice.theme = Style.new().make_theme()
+	var surface := Finish.flat(Style.SURFACE, Style.LINE, 20, 2)
+	surface.set_content_margin_all(18)
+	_midi_choice.add_theme_stylebox_override("panel", surface)
+	add_child(_midi_choice)
+
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 14)
+	_midi_choice.add_child(body)
+	_midi_choice_label = Finish.label("", 26)
+	_midi_choice_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.add_child(_midi_choice_label)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 12)
+	body.add_child(actions)
+	_midi_choice_connect = _midi_action(actions, "Подключить MIDI", _open_midi_panel)
+	_midi_choice_touch = _midi_action(actions, "Играть на экране", _continue_on_screen)
+	_hide_midi_choice()
+	resized.connect(_layout_midi_choice)
+
+
+func _midi_action(parent: HBoxContainer, caption: String, action: Callable) -> Button:
+	var button := Button.new()
+	button.text = caption
+	button.theme_type_variation = &"Choice"
+	button.add_theme_font_size_override("font_size", 22)
+	button.custom_minimum_size.y = 62
+	button.size_flags_horizontal = SIZE_EXPAND_FILL
+	button.pressed.connect(action)
+	parent.add_child(button)
+	return button
+
+
+func _show_midi_choice(before_start: bool) -> void:
+	_midi_choice_label.text = ("MIDI-клавиатура не подключена" if before_start
+		else "Связь с MIDI-клавиатурой потеряна")
+	_midi_choice_connect.text = "Подключить MIDI" if before_start else "Подключить"
+	var touch_path := _midi_choice_connect.get_path_to(_midi_choice_touch) if before_start else NodePath()
+	var connect_path := _midi_choice_touch.get_path_to(_midi_choice_connect) if before_start else NodePath()
+	_midi_choice_connect.focus_next = touch_path
+	_midi_choice_connect.focus_previous = touch_path
+	_midi_choice_touch.focus_next = connect_path
+	_midi_choice_touch.focus_previous = connect_path
+	_midi_choice_shade.visible = before_start
+	if not _midi_choice.visible:
+		_midi_choice.show()
+		_midi_choice_connect.grab_focus()
+	_layout_midi_choice()
+
+
+func _hide_midi_choice() -> void:
+	_midi_choice_shade.hide()
+	_midi_choice.hide()
+
+
+func _cancel_midi_start() -> void:
+	_pending_midi_start = false
+	_hide_midi_choice()
+	_menu._start.grab_focus()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _pending_midi_start and not _midi_panel.visible and event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		_cancel_midi_start()
+
+
+func _continue_on_screen() -> void:
+	preferences.input_source = Event.Source.TOUCH
+	preferences.save()
+	_hide_midi_choice()
+	if _pending_midi_start:
+		_pending_midi_start = false
+		_show_game()
+	else:
+		_game.resume_on_screen()
+
+
+func _refresh_midi_exercise() -> void:
+	if not _game.visible or not _game.uses_midi():
+		return
+	if not _midi.is_device_connected():
+		_game.pause_midi()
+	if _midi_panel.visible:
+		return
+	if _midi.is_device_connected():
+		_game.resume_midi()
+		_hide_midi_choice()
+	else:
+		_show_midi_choice(false)
+
+
+func _layout_midi_choice() -> void:
+	var bounds := Finish.safe_bounds(self).grow(-22.0)
+	_midi_choice.size = Vector2(minf(576.0, bounds.size.x), 0.0)
+	var y := (bounds.get_center().y - _midi_choice.size.y * 0.5 if _pending_midi_start
+		else bounds.end.y - _midi_choice.size.y)
+	_midi_choice.position = Vector2(bounds.get_center().x - _midi_choice.size.x * 0.5, y)
 
 
 func _show_circle_practice(key: Theory.Tonality, scale_mode: bool) -> void:

@@ -1,6 +1,8 @@
 extends Control
 
 signal start_requested
+signal midi_requested
+signal midi_diagnostics_requested
 
 const Finish := preload("res://scripts/finish.gd")
 const Style := preload("res://scripts/workspace_style.gd")
@@ -10,7 +12,7 @@ const Triads := preload("res://scripts/triad_training.gd")
 const Settings := preload("res://scripts/settings.gd")
 const PianoAudio := preload("res://scripts/piano_audio.gd")
 const Credits := preload("res://scripts/credits.gd")
-const MidiDiagnostics := preload("res://scripts/midi_diagnostics.gd")
+const MidiBridge := preload("res://scripts/midi_input.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
 const Intervals := preload("res://scripts/interval_recognition.gd")
 const IntervalPreview := preload("res://scripts/interval_preview.gd")
@@ -57,7 +59,8 @@ var _info: Button
 var _sound: Button
 var _back: Button
 var _credits: Credits
-var _midi_diagnostics: MidiDiagnostics
+var _midi_entry: Button
+var _midi_detail: Label
 var _home_scroll: ScrollContainer
 var _scroll: ScrollContainer
 var _settings_pages: Dictionary[Settings.Mode, VBoxContainer]
@@ -131,6 +134,7 @@ var _major_group_buttons: Array[Button]
 var _major_key_groups: Dictionary[int, VBoxContainer]
 var _major_key_buttons: Dictionary[int, Button]
 var _start: Button
+@onready var _midi: MidiBridge = get_node("/root/MidiInput")
 
 
 func _ready() -> void:
@@ -186,13 +190,9 @@ func _ready() -> void:
 	add_child(_credits)
 	_credits.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	_credits.closed.connect(close_credits)
-	_credits.midi_diagnostics_requested.connect(_open_midi_diagnostics)
-
-	_midi_diagnostics = MidiDiagnostics.new()
-	_midi_diagnostics.hide()
-	add_child(_midi_diagnostics)
-	_midi_diagnostics.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	_midi_diagnostics.closed.connect(close_midi_diagnostics)
+	_credits.midi_diagnostics_requested.connect(func() -> void: midi_diagnostics_requested.emit())
+	_midi.connection_changed.connect(_refresh_midi_entry.unbind(3))
+	_refresh_midi_entry()
 
 	resized.connect(_layout)
 	visibility_changed.connect(_layout)
@@ -259,7 +259,18 @@ func _build_home(home: VBoxContainer) -> void:
 	_add_mode(theory, Settings.Mode.CIRCLE)
 	_add_mode(theory, Settings.Mode.HARMONY_LAB)
 	var tools := _section(home, "Инструменты")
+	tools.name = "Instruments"
 	_add_mode(tools, Settings.Mode.FREE_PIANO)
+	_midi_entry = _card(tools, "MIDI-клавиатура", "Подключить инструмент", "piano", false, false, true)
+	_midi_entry.name = "MidiKeyboard"
+	_midi_entry.custom_minimum_size.y = 108
+	_midi_detail = _midi_entry.find_child("CardDetail", true, false) as Label
+	_midi_entry.pressed.connect(func() -> void: midi_requested.emit())
+
+
+func _refresh_midi_entry() -> void:
+	_midi_detail.text = "%s · Подключено" % _midi.device_name if _midi.is_device_connected() else "Подключить инструмент"
+	_midi_entry.accessibility_description = _midi_detail.text
 
 
 func _add_mode(parent: Container, mode: Settings.Mode, tile := false) -> void:
@@ -757,6 +768,7 @@ func _card(parent: Container, title: String, detail: String, symbol: String, til
 	labels.add_child(name_label)
 	if not detail.is_empty():
 		var description := _label(detail, 23, Style.INK.darkened(0.10) if compact else Style.MUTED)
+		description.name = "CardDetail"
 		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		labels.add_child(description)
 
@@ -944,19 +956,6 @@ func close_credits() -> bool:
 		return false
 	_credits.hide()
 	_info.grab_focus()
-	return true
-
-
-func _open_midi_diagnostics() -> void:
-	_credits.hide()
-	_midi_diagnostics.open()
-
-
-func close_midi_diagnostics() -> bool:
-	if not _midi_diagnostics.visible:
-		return false
-	_midi_diagnostics.close()
-	_credits.open()
 	return true
 
 

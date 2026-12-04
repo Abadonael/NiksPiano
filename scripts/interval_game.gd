@@ -92,6 +92,7 @@ func _show_question() -> void:
 	_feedback.text = ""
 	var construction := _practice.mode == Intervals.Mode.CONSTRUCTION
 	_piano.visible = construction
+	_piano.midi_base = _practice.keyboard_base if construction else -1
 	_piano.clear_feedback()
 	_show_notation()
 	_prompt.text = _practice.prompt()
