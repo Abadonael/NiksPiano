@@ -2,6 +2,7 @@ extends Control
 
 signal menu_requested
 
+const Event := preload("res://scripts/musical_event.gd")
 const Finish := preload("res://scripts/finish.gd")
 const FreeKeyboard := preload("res://scripts/free_keyboard.gd")
 const HeaderButton := preload("res://scripts/header_button.gd")
@@ -42,7 +43,7 @@ func _ready() -> void:
 	_lock.toggled.connect(_set_locked)
 	_minus.pressed.connect(_zoom.bind(1.0 / ZOOM_STEP))
 	_plus.pressed.connect(_zoom.bind(ZOOM_STEP))
-	_keyboard.note_pressed.connect(audio.play_free_note)
+	_keyboard.note_pressed.connect(_play_touch_note)
 	_keyboard.note_released.connect(audio.release_free_note)
 	_keyboard.scrolled.connect(_scroll)
 	_keyboard.scroll_finished.connect(preferences.save)
@@ -62,9 +63,25 @@ func start() -> void:
 
 func stop() -> void:
 	_active = false
+	_keyboard.clear_midi_notes()
 	_cancel_gestures()
 	audio.fade_free_notes()
 	preferences.save()
+
+
+func show_midi_note(event: Event) -> void:
+	if event.source == Event.Source.MIDI:
+		_keyboard.show_midi_note(event)
+
+
+func set_midi_paused(paused: bool) -> void:
+	if paused:
+		_keyboard.clear_midi_notes()
+
+
+func _play_touch_note(midi: int, pointer: int) -> void:
+	if preferences.input_source == Event.Source.TOUCH:
+		audio.play_free_note(midi, pointer)
 
 
 func _notification(what: int) -> void:
@@ -72,6 +89,7 @@ func _notification(what: int) -> void:
 		return
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_cancel_gestures()
+		_keyboard.clear_midi_notes()
 		preferences.save()
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
 		_layout()

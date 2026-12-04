@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Event := preload("res://scripts/musical_event.gd")
+const AnswerPolicy := preload("res://scripts/answer_policy.gd")
 const Arpeggios := preload("res://scripts/arpeggios.gd")
 const Chords := preload("res://scripts/chords.gd")
 const ChordBag := preload("res://scripts/chord_bag.gd")
@@ -141,16 +143,22 @@ func answer(index: int) -> Result:
 
 
 func press_pitch(midi: int) -> Result:
+	return press_event(Event.new(midi))
+
+
+func press_event(event: Event) -> Result:
 	if mode != Mode.CONSTRUCTION or complete:
 		return Result.IGNORED
-	var tone := question.midi_pitches().find(midi)
-	if tone < 0:
-		return Result.WRONG
-	if tone == 0 or accepted_tones & (1 << tone):
-		return Result.IGNORED
-	accepted_tones |= 1 << tone
-	complete = accepted_tones == (ALL_TONES ^ 1)
-	return Result.COMPLETE if complete else Result.ACCEPTED
+	var pitches := question.midi_pitches()
+	for tone in range(pitches.size()):
+		if not AnswerPolicy.exact_pitch(event, pitches[tone]):
+			continue
+		if tone == 0 or accepted_tones & (1 << tone):
+			return Result.IGNORED
+		accepted_tones |= 1 << tone
+		complete = accepted_tones == (ALL_TONES ^ 1)
+		return Result.COMPLETE if complete else Result.ACCEPTED
+	return Result.WRONG
 
 
 func visible_tones() -> int:

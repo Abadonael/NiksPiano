@@ -1,32 +1,73 @@
 extends "res://scripts/piano.gd"
 
+const Event := preload("res://scripts/musical_event.gd")
+const InputService := preload("res://scripts/musical_input.gd")
 const Chords := preload("res://scripts/chords.gd")
 const OCTAVES := 2
 const WHITE_COUNT := OCTAVES * Notes.KEY_COUNT
 const REPEAT_MS := 200
 const WRONG_MS := 250
+const MIDI_NOTICE_MS := 600
+
+var midi_base := -1
 
 var _green_keys: Dictionary[int, bool] = {}
 var _green_until: Dictionary[int, int] = {}
 var _red_until: Dictionary[int, int] = {}
+var _midi_notice: Label
+var _notice_until := 0
+@onready var _musical_input: InputService = get_node("/root/MusicalInput")
 
 
 func _ready() -> void:
 	super._ready()
+	key_pressed.connect(_send_touch_pitch)
+	_midi_notice = Finish.label("", 28, Finish.WHITE)
+	_midi_notice.mouse_filter = MOUSE_FILTER_IGNORE
+	var background := Finish.flat(Color("#181d23"), Color("#424b56"), 10)
+	background.set_content_margin_all(10.0)
+	_midi_notice.add_theme_stylebox_override("normal", background)
+	add_child(_midi_notice)
+	_midi_notice.set_anchors_and_offsets_preset(PRESET_CENTER_TOP)
+	_midi_notice.grow_horizontal = GROW_DIRECTION_BOTH
+	_midi_notice.position.y = 14.0
+	_midi_notice.hide()
 	set_process(false)
 
 
+func _send_touch_pitch(key: int) -> void:
+	if midi_base >= 0:
+		_musical_input.touch_pitch(midi_base + key)
+
+
+func contains_key(key: int) -> bool:
+	return key >= 0 and key < OCTAVES * Chords.PITCH_CLASSES
+
+
+func show_midi_notice(event: Event, accepted: bool) -> void:
+	var pitch := Event.pitch_name(event.midi_note)
+	_midi_notice.text = "%s ✓" % pitch if accepted else "Неверная нота · %s" % pitch
+	_midi_notice.reset_size()
+	_midi_notice.position.x = (size.x - _midi_notice.size.x) * 0.5
+	_midi_notice.show()
+	_notice_until = Time.get_ticks_msec() + MIDI_NOTICE_MS
+	set_process(true)
+
+
 func mark_correct(key: int) -> void:
+	_midi_notice.hide()
 	_green_keys[key] = true
 	queue_redraw()
 
 
 func flash_correct(key: int) -> void:
+	_midi_notice.hide()
 	if not _green_keys.has(key):
 		_flash(_green_until, key, REPEAT_MS)
 
 
 func mark_wrong(key: int) -> void:
+	_midi_notice.hide()
 	_flash(_red_until, key, WRONG_MS)
 
 
@@ -40,6 +81,7 @@ func clear_feedback() -> void:
 	_green_keys.clear()
 	_green_until.clear()
 	_red_until.clear()
+	_midi_notice.hide()
 	set_process(false)
 	queue_redraw()
 
@@ -51,7 +93,9 @@ func _process(_delta: float) -> void:
 			if expiry[key] <= now:
 				expiry.erase(key)
 				queue_redraw()
-	if _green_until.is_empty() and _red_until.is_empty():
+	if _midi_notice.visible and now >= _notice_until:
+		_midi_notice.hide()
+	if _green_until.is_empty() and _red_until.is_empty() and not _midi_notice.visible:
 		set_process(false)
 
 

@@ -23,6 +23,11 @@ var device_id := ""
 var session_id := 0
 
 
+func _init(number := ABSENT) -> void:
+	if number >= 0 and number <= 127:
+		set_pitch(number)
+
+
 func set_pitch(number: int) -> void:
 	midi_note = number
 	pitch_class = number % Chords.PITCH_CLASSES

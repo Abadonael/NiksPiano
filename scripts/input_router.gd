@@ -28,6 +28,12 @@ func activate(exercise: Control, handler: Callable, source: Event.Source, kinds:
 	arm_question(exercise)
 
 
+func set_source(exercise: Control, source: Event.Source) -> void:
+	if _exercise == exercise and _source != source:
+		_source = source
+		arm_question(exercise)
+
+
 func deactivate(exercise: Control) -> void:
 	if _exercise == exercise:
 		_exercise = null
@@ -48,6 +54,8 @@ func set_suspended(suspended: bool) -> void:
 
 func _route(event: Event) -> void:
 	if event.source == Event.Source.MIDI:
+		if event.session_id == 0 or event.session_id != _midi.session_id or not _midi.is_device_connected():
+			return
 		var key := Vector2i(event.channel, event.midi_note)
 		if event.kind == Event.Kind.NOTE_ON:
 			if _held.has(key):

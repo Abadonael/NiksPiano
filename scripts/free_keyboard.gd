@@ -8,6 +8,7 @@ signal scroll_finished
 const Chords := preload("res://scripts/chords.gd")
 const Finish := preload("res://scripts/finish.gd")
 const PianoAudio := preload("res://scripts/piano_audio.gd")
+const Event := preload("res://scripts/musical_event.gd")
 const InputService := preload("res://scripts/musical_input.gd")
 const WHITE_COUNT := 52
 const BLACK_WIDTH := 0.61
@@ -45,6 +46,7 @@ var drag_threshold := 9.0
 var locked := true
 
 var _fingers: Dictionary[int, Finger] = {}
+var _midi_notes: Dictionary[Vector2i, bool] = {}
 var _scroll_pointer := NO_POINTER
 var _white: StyleBoxTexture
 var _black: StyleBoxTexture
@@ -65,6 +67,7 @@ func _ready() -> void:
 	set_process(false)
 	var musical_input: InputService = get_node("/root/MusicalInput")
 	note_pressed.connect(musical_input.touch_pitch.unbind(1))
+	musical_input.midi_session_changed.connect(clear_midi_notes)
 	_white = Finish.metal(Color("#fcfcfe"), Color("#d9dde4"), Color("#ffffff"), 7.0)
 	_black = Finish.metal(Color("#292a2c"), Color("#070809"), Color("#55575c"), 8.0)
 	_white_down = Finish.metal(Color("#cbd0d7"), Color("#a2aab5"), Color("#e5e8ed"), 7.0)
@@ -123,8 +126,26 @@ func key_at(point: Vector2) -> int:
 	return white_keys[clampi(floori(white_position), 0, white_keys.size() - 1)]
 
 
+func show_midi_note(event: Event) -> void:
+	if event.midi_note < PianoAudio.FREE_LOWEST or event.midi_note > PianoAudio.FREE_HIGHEST:
+		return
+	var key := Vector2i(event.channel, event.midi_note)
+	if event.kind == Event.Kind.NOTE_ON:
+		_midi_notes[key] = true
+	else:
+		_midi_notes.erase(key)
+	queue_redraw()
+
+
+func clear_midi_notes() -> void:
+	_midi_notes.clear()
+	queue_redraw()
+
+
 func _pressed_notes() -> Array[int]:
 	var result: Array[int] = []
+	for key in _midi_notes:
+		result.append(key.y)
 	for finger in _fingers.values():
 		if finger.midi >= 0 and (finger.gesture == Gesture.TAP or finger.gesture == Gesture.PLAY):
 			result.append(finger.midi)

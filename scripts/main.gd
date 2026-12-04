@@ -6,6 +6,7 @@ const Game := preload("res://scripts/game.gd")
 const ChordGame := preload("res://scripts/chord_game.gd")
 const TriadGame := preload("res://scripts/triad_game.gd")
 const Triads := preload("res://scripts/triad_training.gd")
+const Intervals := preload("res://scripts/interval_recognition.gd")
 const MelodyGame := preload("res://scripts/melody_game.gd")
 const IntervalGame := preload("res://scripts/interval_game.gd")
 const MelodyExercises := preload("res://scripts/melody_exercises.gd")
@@ -44,7 +45,10 @@ var _midi_choice_label: Label
 var _midi_choice_connect: Button
 var _midi_choice_touch: Button
 var _midi_choice_shade: ColorRect
-var _pending_midi_start := false
+var _pending_midi_start: Callable
+var _keyboard_exercise: Control
+var _keyboard_pause: Callable
+var _keyboard_source := Event.Source.TOUCH
 var _carbon: ShaderMaterial
 var _portrait_scale: Vector2i
 var _portrait_window: Rect2i
@@ -166,7 +170,7 @@ func _notification(what: int) -> void:
 		return
 	if _midi_panel != null and _midi_panel.visible:
 		_close_midi_panel()
-	elif _pending_midi_start:
+	elif _pending_midi_start.is_valid():
 		_cancel_midi_start()
 	elif _harmony_lab != null and _harmony_lab.visible:
 		_harmony_lab.close_page()
@@ -189,11 +193,9 @@ func _save_sound(enabled: bool) -> void:
 func _show_game() -> void:
 	if not _menu.visible or _midi_panel.visible:
 		return
+	if _requires_keyboard() and _wait_for_midi(_show_game):
+		return
 	if preferences.mode in [Settings.Mode.STAFF, Settings.Mode.NAMES]:
-		if preferences.input_source == Event.Source.MIDI and not _midi.is_device_connected():
-			_pending_midi_start = true
-			_show_midi_choice(true)
-			return
 		if not _game.start(preferences):
 			return
 	if (preferences.mode == Settings.Mode.MELODIES and preferences.melody_kind == MelodyExercises.Kind.PHRASE
@@ -213,21 +215,28 @@ func _show_game() -> void:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 		_free_piano.start()
 		_free_piano.show()
+		_activate_keyboard(_free_piano, _free_piano.show_midi_note, _free_piano.set_midi_paused,
+			[Event.Kind.NOTE_ON, Event.Kind.NOTE_OFF])
 		return
 	if preferences.mode == Settings.Mode.CHORDS:
 		_set_landscape(true)
 		if preferences.chord_training.mode == Triads.Mode.KEYS:
 			_chord_game.start(preferences.chord_mask)
 			_chord_game.show()
+			_activate_keyboard(_chord_game, _chord_game.answer_note, _chord_game.set_midi_paused)
 		else:
 			_triad_game.start(preferences.chord_training, preferences.chord_mask)
 			_triad_game.show()
+			if preferences.chord_training.mode == Triads.Mode.CONSTRUCTION:
+				_activate_keyboard(_triad_game, _triad_game.answer_note, _triad_game.set_midi_paused)
 		return
 	if preferences.mode == Settings.Mode.MELODIES:
 		_set_landscape(true)
 		if preferences.melody_kind == MelodyExercises.Kind.INTERVAL:
 			_interval_game.start(preferences.intervals)
 			_interval_game.show()
+			if preferences.intervals.mode == Intervals.Mode.CONSTRUCTION:
+				_activate_keyboard(_interval_game, _interval_game.answer_note, _interval_game.set_midi_paused)
 			return
 		elif preferences.melody_kind == MelodyExercises.Kind.KEY_SIGNATURES:
 			_melody_game.start_key_signatures(preferences.melody_clef, preferences.melody_key_training,
@@ -237,14 +246,51 @@ func _show_game() -> void:
 		elif preferences.melody_kind != MelodyExercises.Kind.PHRASE:
 			_melody_game.start_first_phrases(preferences.melody_clef)
 		_melody_game.show()
+		_activate_keyboard(_melody_game, _melody_game.answer_note, _melody_game.set_midi_paused)
 		return
 	_game.show()
+
+
+func _requires_keyboard() -> bool:
+	match preferences.mode:
+		Settings.Mode.STAFF, Settings.Mode.NAMES, Settings.Mode.FREE_PIANO:
+			return true
+		Settings.Mode.CHORDS:
+			return preferences.chord_training.mode in [Triads.Mode.KEYS, Triads.Mode.CONSTRUCTION]
+		Settings.Mode.MELODIES:
+			return (preferences.melody_kind != MelodyExercises.Kind.INTERVAL
+				or preferences.intervals.mode == Intervals.Mode.CONSTRUCTION)
+	return false
+
+
+func _wait_for_midi(start: Callable) -> bool:
+	if preferences.input_source != Event.Source.MIDI or _midi.is_device_connected():
+		return false
+	_pending_midi_start = start
+	_show_midi_choice(true)
+	return true
+
+
+func _activate_keyboard(exercise: Control, handler: Callable, pause: Callable,
+		kinds: Array[Event.Kind] = [Event.Kind.NOTE_ON]) -> void:
+	_keyboard_exercise = exercise
+	_keyboard_pause = pause
+	_keyboard_source = preferences.input_source
+	_router.activate(exercise, handler, _keyboard_source, kinds)
+
+
+func _deactivate_keyboard() -> void:
+	if _keyboard_exercise != null:
+		_router.deactivate(_keyboard_exercise)
+		_keyboard_exercise = null
+		_keyboard_pause = Callable()
 
 
 func _show_menu() -> void:
 	if _midi_panel.visible:
 		return
 	_hide_midi_choice()
+	_deactivate_keyboard()
 	if _circle.visible:
 		_circle.hide()
 	elif _free_piano.visible:
@@ -286,11 +332,10 @@ func _open_midi_panel(show_diagnostics := false) -> void:
 
 func _close_midi_panel() -> void:
 	_midi_panel.close()
-	if _pending_midi_start:
-		_pending_midi_start = false
-		_show_game()
-	elif _game.visible and _game.uses_midi() and preferences.input_source == Event.Source.TOUCH:
-		_game.resume_on_screen()
+	if _pending_midi_start.is_valid():
+		_retry_midi_start()
+	elif preferences.input_source == Event.Source.TOUCH:
+		_resume_on_screen()
 	else:
 		_refresh_midi_exercise()
 	_router.set_suspended(false)
@@ -362,13 +407,14 @@ func _hide_midi_choice() -> void:
 
 
 func _cancel_midi_start() -> void:
-	_pending_midi_start = false
+	_pending_midi_start = Callable()
 	_hide_midi_choice()
-	_menu._start.grab_focus()
+	if _menu.visible:
+		_menu._start.grab_focus()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _pending_midi_start and not _midi_panel.visible and event.is_action_pressed("ui_cancel"):
+	if _pending_midi_start.is_valid() and not _midi_panel.visible and event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		_cancel_midi_start()
 
@@ -377,22 +423,47 @@ func _continue_on_screen() -> void:
 	preferences.input_source = Event.Source.TOUCH
 	preferences.save()
 	_hide_midi_choice()
-	if _pending_midi_start:
-		_pending_midi_start = false
-		_show_game()
+	if _pending_midi_start.is_valid():
+		_retry_midi_start()
 	else:
+		_resume_on_screen()
+
+
+func _retry_midi_start() -> void:
+	var start := _pending_midi_start
+	_pending_midi_start = Callable()
+	start.call()
+
+
+func _resume_on_screen() -> void:
+	if _game.visible and _game.uses_midi():
 		_game.resume_on_screen()
+	elif _keyboard_exercise != null and _keyboard_source == Event.Source.MIDI:
+		_keyboard_source = Event.Source.TOUCH
+		_router.set_source(_keyboard_exercise, _keyboard_source)
+		if _keyboard_exercise == _free_piano:
+			_free_piano.set_midi_paused(true)
+		_keyboard_pause.call(false)
 
 
 func _refresh_midi_exercise() -> void:
-	if not _game.visible or not _game.uses_midi():
+	var staff_or_names := _game.visible and _game.uses_midi()
+	var keyboard := _keyboard_exercise != null and _keyboard_source == Event.Source.MIDI
+	if not staff_or_names and not keyboard:
 		return
-	if not _midi.is_device_connected():
+	var connected := _midi.is_device_connected()
+	if staff_or_names and not connected:
 		_game.pause_midi()
+	if keyboard and not connected:
+		_keyboard_pause.call(true)
 	if _midi_panel.visible:
 		return
-	if _midi.is_device_connected():
-		_game.resume_midi()
+	if connected:
+		if staff_or_names:
+			_game.resume_midi()
+		if keyboard:
+			_router.arm_question(_keyboard_exercise)
+			_keyboard_pause.call(false)
 		_hide_midi_choice()
 	else:
 		_show_midi_choice(false)
@@ -401,19 +472,24 @@ func _refresh_midi_exercise() -> void:
 func _layout_midi_choice() -> void:
 	var bounds := Finish.safe_bounds(self).grow(-22.0)
 	_midi_choice.size = Vector2(minf(576.0, bounds.size.x), 0.0)
-	var y := (bounds.get_center().y - _midi_choice.size.y * 0.5 if _pending_midi_start
+	var y := (bounds.get_center().y - _midi_choice.size.y * 0.5 if _pending_midi_start.is_valid()
 		else bounds.end.y - _midi_choice.size.y)
 	_midi_choice.position = Vector2(bounds.get_center().x - _midi_choice.size.x * 0.5, y)
 
 
 func _show_circle_practice(key: Theory.Tonality, scale_mode: bool) -> void:
+	if _wait_for_midi(_show_circle_practice.bind(key, scale_mode)):
+		return
 	_circle.hide()
 	_set_landscape(true)
 	_circle_practice.study(key, scale_mode)
 	_circle_practice.show()
+	_activate_keyboard(_circle_practice, _circle_practice.answer_note, _circle_practice.set_midi_paused)
 
 
 func _return_to_circle() -> void:
+	_hide_midi_choice()
+	_deactivate_keyboard()
 	_circle_practice.stop()
 	_circle_practice.hide()
 	_set_landscape(false)

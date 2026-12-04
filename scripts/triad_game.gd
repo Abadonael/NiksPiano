@@ -2,6 +2,8 @@ extends Control
 
 signal menu_requested
 
+const Event := preload("res://scripts/musical_event.gd")
+const Router := preload("res://scripts/input_router.gd")
 const Arpeggios := preload("res://scripts/arpeggios.gd")
 const ChordGame := preload("res://scripts/chord_game.gd")
 const Finish := preload("res://scripts/finish.gd")
@@ -27,6 +29,7 @@ var _feedback: Label
 var _buttons: Array[Button]
 var _retry_timer: Timer
 var _transition: Tween
+@onready var _router: Router = get_node("/root/InputRouter")
 var _playback_cancelled := false
 var _wrong_index := -1
 var _answer_styles: Dictionary[String, StyleBox] = {}
@@ -49,7 +52,6 @@ func _ready() -> void:
 	_staff.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(_staff)
 	_piano = MelodyPiano.new()
-	_piano.key_pressed.connect(_press_key)
 	add_child(_piano)
 	_prompt = Finish.label("", 38, Finish.WHITE, 0.5)
 	_feedback = Finish.label("", 32, Finish.SUCCESS_GREEN, 0.5)
@@ -87,6 +89,7 @@ func stop() -> void:
 	if _practice == null:
 		return
 	_retry_timer.stop()
+	_retry_timer.paused = false
 	if _transition != null:
 		_transition.kill()
 		_transition = null
@@ -96,7 +99,17 @@ func stop() -> void:
 	_piano.clear_feedback()
 
 
+func set_midi_paused(paused: bool) -> void:
+	_retry_timer.paused = paused
+	if _transition != null:
+		if paused:
+			_transition.pause()
+		else:
+			_transition.play()
+
+
 func _show_question() -> void:
+	_router.arm_question(self)
 	_clear_retry()
 	_feedback.text = ""
 	var question := _practice.question
@@ -146,15 +159,19 @@ func _clear_retry() -> void:
 	_wrong_index = -1
 
 
-func _press_key(key: int) -> void:
+func answer_note(event: Event) -> void:
 	if _practice == null or _practice.mode != Triads.Mode.CONSTRUCTION or _practice.complete:
 		return
-	var midi := _practice.keyboard_base + key
-	audio.play_note(midi)
-	var result := _practice.press_pitch(midi)
+	var key := event.midi_note - _practice.keyboard_base
+	if event.source == Event.Source.TOUCH:
+		audio.play_note(event.midi_note)
+	var result := _practice.press_event(event)
 	match result:
 		Triads.Result.WRONG:
-			_piano.show_feedback(key, false)
+			if _piano.contains_key(key):
+				_piano.show_feedback(key, false)
+			else:
+				_piano.show_midi_notice(event, false)
 		Triads.Result.ACCEPTED, Triads.Result.COMPLETE:
 			_piano.mark_correct(key)
 			_staff.reveal(_practice.visible_tones(), _practice.accepted_tones)

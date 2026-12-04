@@ -2,12 +2,15 @@ extends Control
 
 signal menu_requested
 
+const Event := preload("res://scripts/musical_event.gd")
+const Router := preload("res://scripts/input_router.gd")
 const Finish := preload("res://scripts/finish.gd")
 const Chords := preload("res://scripts/chords.gd")
 const ChordBag := preload("res://scripts/chord_bag.gd")
 const ChordPiano := preload("res://scripts/chord_piano.gd")
 const PianoAudio := preload("res://scripts/piano_audio.gd")
 const HeaderButton := preload("res://scripts/header_button.gd")
+const AnswerPolicy := preload("res://scripts/answer_policy.gd")
 const SUCCESS_SECONDS := 0.4
 const KEY_HOLD_SECONDS := 0.26
 const KEY_RELEASE_SECONDS := 0.35
@@ -28,6 +31,8 @@ var _success: Timer
 var _completion: Tween
 var _completed_at_usec: int
 var _silence_until_usec: int
+var _paused_at_usec := -1
+@onready var _router: Router = get_node("/root/InputRouter")
 
 
 func _ready() -> void:
@@ -46,7 +51,7 @@ func _ready() -> void:
 
 	_piano = ChordPiano.new()
 	_piano.name = "Piano"
-	_piano.key_pressed.connect(_answer_with)
+	_piano.midi_base = PianoAudio.C4
 	add_child(_piano)
 
 	_success = Timer.new()
@@ -70,6 +75,8 @@ func start(group_mask: int) -> void:
 
 func stop() -> void:
 	_success.stop()
+	_success.paused = false
+	_paused_at_usec = -1
 	_cancel_completion()
 	audio.fade_keys(PianoAudio.STOP_FADE_SECONDS)
 	audio.fade_triad(PianoAudio.STOP_FADE_SECONDS)
@@ -78,7 +85,25 @@ func stop() -> void:
 	_piano.clear_feedback()
 
 
+func set_midi_paused(paused: bool) -> void:
+	if paused == (_paused_at_usec >= 0):
+		return
+	_success.paused = paused
+	if paused:
+		_paused_at_usec = Time.get_ticks_usec()
+		if _completion != null and _completion.is_valid():
+			_completion.pause()
+	else:
+		var paused_for := Time.get_ticks_usec() - _paused_at_usec
+		_paused_at_usec = -1
+		_completed_at_usec += paused_for
+		_silence_until_usec += paused_for
+		if _completion != null and _completion.is_valid():
+			_completion.play()
+
+
 func _next_chord() -> void:
+	_router.arm_question(self)
 	_completion = null
 	_chord = _bag.next()
 	_accepted.clear()
@@ -86,33 +111,44 @@ func _next_chord() -> void:
 	_piano.clear_feedback()
 
 
-func _answer_with(key: int) -> void:
+func answer_note(event: Event) -> void:
 	if _chord == null or _completion != null or not _success.is_stopped():
 		return
-	audio.play_note(PianoAudio.C4 + key)
-	var pitch := _answer_pitch(key)
-	if pitch not in _chord.pitches:
-		_piano.mark_wrong(key)
+	var key := event.midi_note - _piano.midi_base
+	if event.source == Event.Source.TOUCH:
+		audio.play_note(event.midi_note)
+	var pitch := _answer_pitch(event)
+	var displayed := _piano.contains_key(key)
+	if not displayed:
+		_piano.show_midi_notice(event, pitch != Event.ABSENT)
+	if pitch == Event.ABSENT:
+		if displayed:
+			_piano.mark_wrong(key)
 		return
 	if pitch in _accepted:
-		_piano.flash_correct(key)
+		if displayed:
+			_piano.flash_correct(key)
 		return
 	_accepted.append(pitch)
-	_piano.mark_correct(key)
+	if displayed:
+		_piano.mark_correct(key)
 	if _accepted.size() == _chord.pitches.size():
 		if audio.enabled:
-			_complete_with_sound()
+			_complete_with_sound(event.source)
 		else:
 			_success.start(SUCCESS_SECONDS)
 
 
-func _answer_pitch(key: int) -> int:
-	return key % Chords.PITCH_CLASSES
+func _answer_pitch(event: Event) -> int:
+	return event.pitch_class if AnswerPolicy.pitch_class_member(event, _chord.pitches) else Event.ABSENT
 
 
-func _complete_with_sound() -> void:
+func _complete_with_sound(source: Event.Source) -> void:
 	_completed_at_usec = Time.get_ticks_usec()
-	_wait_for_audio(KEY_HOLD_SECONDS, _release_keys)
+	if source == Event.Source.MIDI:
+		_wait_for_audio(KEY_HOLD_SECONDS + KEY_RELEASE_SECONDS, _start_silence)
+	else:
+		_wait_for_audio(KEY_HOLD_SECONDS, _release_keys)
 
 
 func _release_keys() -> void:
@@ -132,7 +168,7 @@ func _start_silence() -> void:
 
 
 func _process(_delta: float) -> void:
-	if Time.get_ticks_usec() >= _silence_until_usec:
+	if _paused_at_usec < 0 and Time.get_ticks_usec() >= _silence_until_usec:
 		set_process(false)
 		_play_completed_chord()
 
@@ -160,10 +196,11 @@ func _wait_for_audio(seconds: float, next_step: Callable) -> void:
 func _on_sound_changed(value: bool) -> void:
 	if value or _completion == null:
 		return
-	var remaining := SUCCESS_SECONDS - (Time.get_ticks_usec() - _completed_at_usec) / 1_000_000.0
+	var now := _paused_at_usec if _paused_at_usec >= 0 else Time.get_ticks_usec()
+	var remaining := SUCCESS_SECONDS - (now - _completed_at_usec) / 1_000_000.0
 	_cancel_completion()
-	if remaining > 0.0:
-		_success.start(remaining)
+	if remaining > 0.0 or _paused_at_usec >= 0:
+		_success.start(maxf(remaining, 0.001))
 	else:
 		_next_chord()
 

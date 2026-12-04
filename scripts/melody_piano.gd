@@ -1,16 +1,12 @@
 extends "res://scripts/chord_piano.gd"
 
-const InputService := preload("res://scripts/musical_input.gd")
 const BLACK_FACE_RATIO := 0.76
 const BLACK_TOUCH_RATIO := 0.84
 const MAX_BLACK_TOUCH_RATIO := 0.90
 const MOUSE_POINTER := -1
 
-var midi_base := -1
-
 var _black_touch_ratio := BLACK_TOUCH_RATIO
 var _held: Dictionary[int, int] = {}
-@onready var _musical_input: InputService = get_node("/root/MusicalInput")
 
 
 func black_rect(boundary: int) -> Rect2:
@@ -58,8 +54,6 @@ func _gui_input(event: InputEvent) -> void:
 		var key := key_at(event.position)
 		_held[pointer] = key
 		if key >= 0:
-			if midi_base >= 0:
-				_musical_input.touch_pitch(midi_base + key)
 			key_pressed.emit(key)
 	accept_event()
 

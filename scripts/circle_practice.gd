@@ -45,7 +45,6 @@ func _ready() -> void:
 	_scale_piano = MelodyPiano.new()
 	_scale_piano.name = "ScalePiano"
 	_scale_piano.midi_base = Exercises.FIRST_MIDI
-	_scale_piano.key_pressed.connect(_press_scale)
 	add_child(_scale_piano)
 	_action = Finish.action_button("Слушать", 22)
 	_action.pressed.connect(_use_action)
@@ -81,6 +80,8 @@ func study(key: Theory.Tonality, scale_mode: bool) -> void:
 func stop() -> void:
 	if _scale_mode:
 		_cancel_preview(true)
+		_paused_at_usec = -1
+		_set_practice_controls_enabled(true)
 	else:
 		super.stop()
 	_scale.reset(null)
@@ -89,7 +90,24 @@ func stop() -> void:
 	_key = null
 
 
+func set_midi_paused(paused: bool) -> void:
+	super.set_midi_paused(paused)
+	if _scale_mode and paused:
+		_cancel_preview(true)
+	_set_practice_controls_enabled(not paused)
+
+
+func _set_practice_controls_enabled(enabled: bool) -> void:
+	for button: Button in _form_picker.get_children():
+		button.disabled = not enabled
+	if _scale_mode and _scale.exercise != null:
+		_update_scale_action()
+	else:
+		_action.disabled = not enabled
+
+
 func _restart() -> void:
+	_router.arm_question(self)
 	_status.add_theme_color_override("font_color", Finish.MUTED)
 	if _scale_mode:
 		if _scale.exercise == null:
@@ -131,16 +149,20 @@ func _change_form(form: Theory.ScaleForm) -> void:
 	_restart()
 
 
-func _press_scale(key: int) -> void:
+func _press_scale(event: Event) -> void:
 	if _scale.exercise == null:
 		return
 	_cancel_preview(true)
-	var midi := Exercises.FIRST_MIDI + key
-	audio.play_note(midi)
-	var result := _scale.press(midi)
+	if event.source == Event.Source.TOUCH:
+		audio.play_note(event.midi_note)
+	var result := _scale.press_event(event)
 	if result == Progress.Result.IGNORED:
 		return
-	_scale_piano.show_feedback(key, result != Progress.Result.WRONG)
+	var key := event.midi_note - _scale_piano.midi_base
+	if _scale_piano.contains_key(key):
+		_scale_piano.show_feedback(key, result != Progress.Result.WRONG)
+	else:
+		_scale_piano.show_midi_notice(event, false)
 	_staff.show_progress(_scale.completed)
 	_scale_status()
 	_update_scale_action()
@@ -164,7 +186,7 @@ func _scale_status() -> void:
 func _update_scale_action() -> void:
 	var complete := _scale.completed == _scale.exercise.attack_count
 	_action.text = "Повторить" if complete else ("Стоп" if not _preview.is_stopped() else "Слушать")
-	_action.disabled = not complete and not audio.enabled
+	_action.disabled = _paused_at_usec >= 0 or (not complete and not audio.enabled)
 	_action.show()
 
 
@@ -207,6 +229,7 @@ func _preview_sound_changed(_enabled: bool) -> void:
 
 
 func _next_chord() -> void:
+	_router.arm_question(self)
 	_completion = null
 	_accepted.clear()
 	_piano.clear_feedback()
@@ -237,16 +260,18 @@ func _next_chord() -> void:
 	_action.hide()
 
 
-func _answer_pitch(key: int) -> int:
-	var pitch := PianoAudio.C4 + key
+func _answer_pitch(event: Event) -> int:
 	for note in _scores[_chord_index].notes:
-		if note.midi == pitch:
-			return key % Chords.PITCH_CLASSES
-	return -1
+		if AnswerPolicy.exact_pitch(event, note.midi):
+			return event.midi_note
+	return Event.ABSENT
 
 
-func _answer_with(key: int) -> void:
-	super._answer_with(key)
+func answer_note(event: Event) -> void:
+	if _scale_mode:
+		_press_scale(event)
+		return
+	super.answer_note(event)
 	if _accepted.size() == 3:
 		_staff.show_progress(1)
 

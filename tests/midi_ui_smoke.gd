@@ -8,6 +8,7 @@ const Finish := preload("res://scripts/finish.gd")
 const Event := preload("res://scripts/musical_event.gd")
 const Bridge := preload("res://scripts/midi_input.gd")
 const Game := preload("res://scripts/game.gd")
+const Triads := preload("res://scripts/triad_training.gd")
 const OUTPUT := "res://builds/screenshots/0.7.17-midi-ui-polish"
 
 var _app: Control
@@ -152,9 +153,10 @@ func _check_home_and_start() -> void:
 		and _prefs.staff_configuration() == musical_settings, "touch fallback starts with all musical settings intact")
 	_app._show_menu()
 	_menu._select_mode(Settings.Mode.CHORDS)
+	_prefs.chord_training.mode = Triads.Mode.RECOGNITION
 	_prefs.input_source = Event.Source.MIDI
 	_menu._start.pressed.emit()
-	_check(_app._chord_game.visible and not _app._midi_choice.visible, "unsupported exercise starts while MIDI is disconnected")
+	_check(_app._triad_game.visible and not _app._midi_choice.visible, "button-based triad recognition starts while MIDI is disconnected")
 	_app._show_menu()
 
 

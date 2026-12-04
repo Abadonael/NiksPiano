@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Event := preload("res://scripts/musical_event.gd")
+const AnswerPolicy := preload("res://scripts/answer_policy.gd")
 const Notes := preload("res://scripts/notes.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
 
@@ -252,9 +254,16 @@ func answer(index: int) -> Result:
 
 
 func press_pitch(midi: int) -> Result:
-	if complete or mode != Mode.CONSTRUCTION or midi < keyboard_base or midi >= keyboard_base + Exercises.KEYBOARD_SIZE:
+	return press_event(Event.new(midi))
+
+
+func press_event(event: Event) -> Result:
+	if complete or mode != Mode.CONSTRUCTION:
 		return Result.IGNORED
-	return _check_answer(midi == question.pitches[1].midi)
+	if event.source == Event.Source.TOUCH and (event.midi_note < keyboard_base
+			or event.midi_note >= keyboard_base + Exercises.KEYBOARD_SIZE):
+		return Result.IGNORED
+	return _check_answer(AnswerPolicy.exact_pitch(event, question.pitches[1].midi))
 
 
 func _check_answer(correct: bool) -> Result:

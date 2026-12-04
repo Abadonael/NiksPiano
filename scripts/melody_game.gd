@@ -2,6 +2,8 @@ extends Control
 
 signal menu_requested
 
+const Event := preload("res://scripts/musical_event.gd")
+const Router := preload("res://scripts/input_router.gd")
 const Finish := preload("res://scripts/finish.gd")
 const HeaderButton := preload("res://scripts/header_button.gd")
 const Notes := preload("res://scripts/notes.gd")
@@ -37,6 +39,7 @@ var _signature_prompt: Label
 var _staff: MelodyStaff
 var _piano: MelodyPiano
 var _success: Timer
+@onready var _router: Router = get_node("/root/InputRouter")
 
 
 func _ready() -> void:
@@ -66,7 +69,6 @@ func _ready() -> void:
 	_staff.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(_staff)
 	_piano = MelodyPiano.new()
-	_piano.key_pressed.connect(_answer_with)
 	add_child(_piano)
 	_success = Timer.new()
 	_success.one_shot = true
@@ -129,10 +131,15 @@ func start_key_signatures(clef: Notes.Clef, mode: KeyTraining.Mode, order_limit:
 
 func stop() -> void:
 	_success.stop()
+	_success.paused = false
 	_arpeggios = null
 	_key_training = null
 	_melodic_reading = null
 	_show_exercise(null)
+
+
+func set_midi_paused(paused: bool) -> void:
+	_success.paused = paused
 
 
 func _next_exercise() -> void:
@@ -147,6 +154,7 @@ func _next_exercise() -> void:
 
 
 func _show_exercise(exercise: Exercises.Exercise) -> void:
+	_router.arm_question(self)
 	_progress.reset(exercise)
 	_piano.midi_base = Exercises.first_midi(exercise.clef) if exercise != null else -1
 	_staff.show_phrase(exercise)
@@ -174,17 +182,21 @@ func _show_exercise(exercise: Exercises.Exercise) -> void:
 	_layout()
 
 
-func _answer_with(key: int) -> void:
+func answer_note(event: Event) -> void:
 	var exercise := _progress.exercise
 	if exercise == null:
 		return
-	var first := Exercises.first_midi(exercise.clef)
-	var midi := first + key
-	audio.play_note(midi)
-	var result := _progress.press(midi)
+	if event.source == Event.Source.TOUCH:
+		audio.play_note(event.midi_note)
+	var result := _progress.press_event(event)
 	if result == Progress.Result.IGNORED:
 		return
-	_piano.show_feedback(key, result != Progress.Result.WRONG)
+	var key := event.midi_note - _piano.midi_base
+	var accepted := result != Progress.Result.WRONG
+	if _piano.contains_key(key):
+		_piano.show_feedback(key, accepted)
+	else:
+		_piano.show_midi_notice(event, accepted)
 	_staff.show_progress(_progress.completed)
 	if result == Progress.Result.COMPLETE:
 		if exercise.study == Exercises.Study.SIGN_ORDER:

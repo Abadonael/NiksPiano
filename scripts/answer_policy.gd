@@ -12,10 +12,18 @@ static func exact_pitch(event: Event, midi: int) -> bool:
 	return midi >= 0 and midi <= 127 and event.midi_note == midi
 
 
+static func same_pitch_class(event: Event, midi: int) -> bool:
+	return midi >= 0 and midi <= 127 and event.pitch_class == midi % Chords.PITCH_CLASSES
+
+
+static func pitch_class_member(event: Event, expected: Array[int]) -> bool:
+	return event.pitch_class != Event.ABSENT and event.pitch_class in expected
+
+
 static func pitch_class_set(notes: Array[Event], expected: Array[int]) -> bool:
 	var actual: Dictionary[int, bool] = {}
 	for note in notes:
-		if note.pitch_class == Event.ABSENT or note.pitch_class not in expected:
+		if not pitch_class_member(note, expected):
 			return false
 		actual[note.pitch_class] = true
 	for pitch_class in expected:

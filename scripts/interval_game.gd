@@ -2,6 +2,8 @@ extends Control
 
 signal menu_requested
 
+const Event := preload("res://scripts/musical_event.gd")
+const Router := preload("res://scripts/input_router.gd")
 const Intervals := preload("res://scripts/interval_recognition.gd")
 const Exercises := preload("res://scripts/melody_exercises.gd")
 const MelodyStaff := preload("res://scripts/melody_staff.gd")
@@ -27,6 +29,7 @@ var _feedback: Label
 var _buttons: Array[Button]
 var _retry_timer: Timer
 var _transition: Tween
+@onready var _router: Router = get_node("/root/InputRouter")
 
 
 func _ready() -> void:
@@ -40,7 +43,6 @@ func _ready() -> void:
 	_staff.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(_staff)
 	_piano = MelodyPiano.new()
-	_piano.key_pressed.connect(_press_key)
 	add_child(_piano)
 	_prompt = Finish.label("", 38, Finish.WHITE, 0.5)
 	_feedback = Finish.label("", 34, Finish.WHITE, 0.5)
@@ -79,6 +81,7 @@ func start(config: Intervals.Configuration) -> void:
 
 func stop() -> void:
 	_retry_timer.stop()
+	_retry_timer.paused = false
 	if _transition != null:
 		_transition.kill()
 		_transition = null
@@ -88,7 +91,17 @@ func stop() -> void:
 	_piano.clear_feedback()
 
 
+func set_midi_paused(paused: bool) -> void:
+	_retry_timer.paused = paused
+	if _transition != null:
+		if paused:
+			_transition.pause()
+		else:
+			_transition.play()
+
+
 func _show_question() -> void:
+	_router.arm_question(self)
 	_feedback.text = ""
 	var construction := _practice.mode == Intervals.Mode.CONSTRUCTION
 	_piano.visible = construction
@@ -125,13 +138,15 @@ func _answer(index: int) -> void:
 		_handle_result(_practice.answer(index))
 
 
-func _press_key(key: int) -> void:
+func answer_note(event: Event) -> void:
 	if _practice == null:
 		return
-	var result := _practice.press_pitch(_practice.keyboard_base + key)
+	var key := event.midi_note - _practice.keyboard_base
+	var result := _practice.press_event(event)
 	match result:
 		Intervals.Result.WRONG:
-			_piano.show_feedback(key, false)
+			if _piano.contains_key(key):
+				_piano.show_feedback(key, false)
 		Intervals.Result.COMPLETE:
 			_piano.clear_feedback()
 			_piano.mark_correct(key)
