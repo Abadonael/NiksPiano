@@ -1,0 +1,27 @@
+# Music engine
+
+Godot scripts use integer MIDI pitches (0–127, playable piano 21–108, A0–C8), pitch class modulo 12 and natural letter index 0–6. In [notes.gd](../../scripts/notes.gd), midi_for(octave, letter) returns (octave + 1) × 12 + Chords.WHITE_PITCHES[letter] = [0,2,4,5,7,9,11]. C4 is MIDI 60. Russian octave labels map international C1–B6. Pitch has octave, letter, clef, midi, step and accidental. Treble bottom line E4 (64), bass G2 (43). Diatonic step counts letters relative to those bottom lines; lines occupy 0,2,4,6,8. ledger_steps adds even lines below 0 or above 8. sharp_spelled_pitch maps black keys to sharp spellings; KeyTheory and other written models handle key signatures/enharmonics.
+
+## Generation and answers
+
+[Notes.staff_pool](../../scripts/notes.gd) admits selected clefs/octaves C1–B6 and reach limits [0,8], [-7,15], [-11,19], with core range exceptions (treble C4–B5, bass C2–B3) and C4 for staff-only. [NoteBag](../../scripts/note_bag.gd) shuffles and ranks remaining pitches to avoid immediate exact pitch and letter repeats while covering pool. Dragon Round uses independent shuffled bag, avoids repeat at bag boundary, persists remainder and has narrower natural-note lists. [ChordBag](../../scripts/chord_bag.gd) handles chord questions. Randomization is not a spaced-repetition curriculum.
+
+[AnswerPolicy](../../scripts/answer_policy.gd) provides natural_note, exact_pitch, same_pitch_class, pitch_class_member/set, ordered_pitches and unordered_pitches. Screen note-name keys emit letters rather than known octaves for staff/name modes. Staff MIDI requires exact pitch. By-name MIDI permits any octave; chord finding accepts distinct chord classes in any order even across octaves; duplicate classes do not add progress. Triad building and circle triads expect exact pitches in any order, with duplicate/optional root handling. Recognition and inversion quizzes use choice buttons. Exact ordered attacks required for arpeggios, melody reading and scales. Incorrect attempts usually leave active question and accepted progress intact. See [current state](01_CURRENT_STATE.md) for mode matrix.
+
+| Component | Representation / behavior |
+|---|---|
+| [chords.gd](../../scripts/chords.gd), [triad_training.gd](../../scripts/triad_training.gd) | Major/minor catalog triads, group filtering, written/inverted triads and exact construction |
+| [interval_recognition.gd](../../scripts/interval_recognition.gd) | Diatonic number and quality; recognition choices, exact upward construction |
+| [melody_exercises.gd](../../scripts/melody_exercises.gd), [melody_progress.gd](../../scripts/melody_progress.gd) | First phrases, sequence progress and expected ordered pitches |
+| [arpeggios.gd](../../scripts/arpeggios.gd), [melodic_reading.gd](../../scripts/melodic_reading.gd) | Voicing/inversion and direction patterns; constrained phrases by key, leap and ambitus |
+| [key_theory.gd](../../scripts/key_theory.gd), [key_signature_training.gd](../../scripts/key_signature_training.gd), [key_signature_reading.gd](../../scripts/key_signature_reading.gd) | Written keys, signs, enharmonics, natural/harmonic minor, major exercises and spelling |
+| [circle_exercises.gd](../../scripts/circle_exercises.gd) | Scales and I–IV–V–I / i–iv–V–i progressions |
+| [harmony_chords.gd](../../scripts/harmony_chords.gd), [harmony_composition.gd](../../scripts/harmony_composition.gd), [harmony_patterns.gd](../../scripts/harmony_patterns.gd) | Catalog four qualities and custom pitches, inversion/bass, sequence and pattern timing |
+
+## Rendering, keys and input
+
+[staff.gd](../../scripts/staff.gd) draws basic single-note staff using Bravura glyphs, ledger lines and feedback ink. [melody_staff.gd](../../scripts/melody_staff.gd), [triad_staff.gd](../../scripts/triad_staff.gd), [harmony_staff.gd](../../scripts/harmony_staff.gd), [harmony_notation.gd](../../scripts/harmony_notation.gd) lay out multi-note, accidental, chord and two-staff voicings independently. Inspect collision, spelling and ledger consistency. [octave_map.gd](../../scripts/octave_map.gd) provides range controls.
+
+Basic [piano.gd](../../scripts/piano.gd) shows seven naturals; [melody_piano.gd](../../scripts/melody_piano.gd), [chord_piano.gd](../../scripts/chord_piano.gd), [free_keyboard.gd](../../scripts/free_keyboard.gd), [harmony_keyboard.gd](../../scripts/harmony_keyboard.gd) and Dragon [keyboard.gd](../../dragon_adventure/keyboard.gd) handle different layouts/ranges. Dragon draws seven whites per octave, five black boundaries per octave, tests black rectangles before white slots, and emits only active natural pitches. Moon 14 whites/10 blacks; others 7/5. Touch pointers suppress emulated mouse and repeated press from held touch. MIDI held state channel+pitch, Note Off clears it; simultaneous notes arrive individually, ordered modes may advance sequentially. Pedal/velocity and actual note durations are not grading inputs. Review multi-channel release, source changes, repeat attacks, black-key policy and exact vs pitch-class differences.
+
+Practice automatic progression for most modes, Circle manual repeat, Harmony Lab timed playback/editor rather than scoring. Musical issues to audit include core-range exceptions, enharmonic spelling across separate renderers, staff clipping at extreme pitches, template-based melody difficulty and divergence of Dragon vs ordinary note grading. No tempo/rhythm assessment or microphone input.

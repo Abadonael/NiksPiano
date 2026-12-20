@@ -1,6 +1,12 @@
 # Nik's Piano
 
-Nik's Piano **0.7.20** (Android **versionCode 44**) is an offline piano, music trainer, and chord progression editor built with Godot 4.7.2 and GDScript. It uses the Compatibility renderer, with portrait note training, Circle of Fifths, and Harmony Lab, and landscape piano practice.
+Nik's Piano **0.7.20** (Android **versionCode 44**) is an offline piano, music trainer, and chord progression editor built with Godot 4.7.2 and GDScript. It helps learners connect written music to piano pitches, recognize and construct chords and intervals, read melodies, and explore harmony. The Russian-language interface uses the Compatibility renderer, with portrait and landscape layouts.
+
+The project is under active development. Windows supports mouse/touch practice and synthetic MIDI tests. Android ARM64 devices (API 24+, OpenGL ES 3.0) additionally support Bluetooth MIDI. USB MIDI, native desktop MIDI and iOS are outside the current implementation.
+
+## Technical audit
+
+The [independent audit guide](docs/audit/00_AUDIT_GUIDE.md) documents the full implementation, evidence, reproducibility and open issues. It identifies the source baseline, current APK metadata, and limits of automated and device validation. The [feature inventory](docs/audit/01_CURRENT_STATE.md), [architecture](docs/audit/02_ARCHITECTURE.md), [music engine](docs/audit/03_MUSIC_ENGINE.md), [MIDI and audio](docs/audit/04_MIDI_AND_AUDIO.md), [Dragon Adventure](docs/audit/05_DRAGON_ADVENTURE.md), [rendering](docs/audit/06_RENDERING_AND_ASSETS.md), [build and tests](docs/audit/07_TESTING_AND_BUILD.md), [known issues](docs/audit/08_KNOWN_ISSUES_AND_DEBT.md), [source map](docs/audit/09_SOURCE_CODE_MAP.md) and [audit questions](docs/audit/10_AUDIT_QUESTIONS.md) provide the auditor's entry points.
 
 The [0.7.18 RC2 technical snapshot](docs/CURRENT_STATE.md) documents the existing exercise rules, differences between screen and physical keyboard input, architecture, and verification. The [Dragon Adventure iteration notes](docs/dragon_adventure/ITERATION_2.md) cover continuous flight, the six dragons, and the local test profile.
 
@@ -17,9 +23,13 @@ $godot = 'C:\path\to\Godot_v4.7.2-stable_win64_console.exe'
 
 ## Practice and theory
 
-The Workspace offers **По нотному стану**, **По названию**, **Аккорды**, **Мелодии**, **Квинтовый круг**, **Гармоническая лаборатория**, **Свободная клавиатура**, and **MIDI-клавиатура**. See the [complete exercise and input matrix](docs/CURRENT_STATE.md#упражнения-и-проверка-ответов) for settings, accepted answers, and feedback.
+The Workspace offers **По нотному стану**, **По названию**, **Аккорды**, **Мелодии**, **Квинтовый круг**, **Гармоническая лаборатория**, **Свободная клавиатура**, and **MIDI-клавиатура**. See the [current feature inventory](docs/audit/01_CURRENT_STATE.md#feature-inventory) for settings, accepted answers, and verification. The original modes include direct staff/note-name reading, chord finding, triad recognition/construction/inversions, first phrases, melodic reading, arpeggios, harmonic intervals, key signatures, and major/minor Circle of Fifths practice. Staff reading uses treble/bass and ledger lines. Screen and MIDI grading differ where octave matters; Free Piano provides 88 playable pitches.
 
-Open **ⓘ → Dragon Adventure**, then choose Forest to read C4–F4 in treble clef. Each dragon keeps its own stars and opens the next dragon at ten stars. Play on the screen or connect a Bluetooth MIDI piano through the existing MIDI panel. The game enlarges the staff when the instrument connects and restores the screen keys when it disconnects.
+## Dragon Adventure (experimental)
+
+Open **ⓘ → Dragon Adventure**, choose Forest to read C4–F4 in treble clef, then progressively unlock Sun, Flower, Cloud, Moon (two octaves), and Crystal (bass). Correct answers advance the world and increase magic; three first-attempt answers give a star. Each dragon keeps its own stars and opens the next at ten stars. Play on screen or connect a Bluetooth MIDI piano via the existing panel. The game enlarges the staff when the instrument connects and restores the screen keys on loss.
+
+Player is the default profile; hold the profile icon for 1.15 seconds to access God Mode with all six dragons, phase/pose controls and separate test progress. Player and God Mode save separately and share MIDI/audio settings. It is an experimental module and may later become a standalone application. Forest has partially articulated animations; the other five use whole-character standing portraits. Visible magic, edge remnants and Cloud obstacle contrast are open issues. [Implementation and ranges](docs/audit/05_DRAGON_ADVENTURE.md).
 
 ## Harmony Lab
 
@@ -94,8 +104,11 @@ Android uses the Storage Access Framework. Choose a local destination such as Do
 ## Project structure and credits
 
 - `project.godot`, `main.tscn`, and `free_piano.tscn` define the project and entry scenes.
-- `scripts/` contains the trainers, piano, audio, and settings code. `assets/` contains the samples, font, shader, and icons. `default_bus_layout.tres` defines the audio buses.
-- `tests/` contains the regression suite, `tools/` contains the sample preparation and test runner scripts. The [historical carbon studies](design_refs/README.md) and [Workspace design reference](design-reference/WORKSPACE_IMPLEMENTATION_REFERENCE.md) record earlier UI decisions. Godot excludes tests and design references from the exported app.
+- `scripts/` contains trainers, piano, audio, settings, navigation, MIDI routing and Harmony Lab. `assets/` contains samples, font, shader, icons and attribution. `default_bus_layout.tres` defines the master limiter.
+- `dragon_adventure/` contains the experimental scene, six level resources, round/profile, rendering scripts and art.
+- `native/bluetooth_midi/` contains Java 17 Android MIDI plugin source and JVM tests; `addons/bluetooth_midi/` registers the rebuildable AAR. Android SDK 36, AGP 8.6.1, Gradle 8.11.1, JUnit 4.13.2.
+- `docs/audit/` contains the English audit and evidence. Historical documentation and concept references remain in `docs/`.
+- `tests/` contains the regression suite, `tools/` contains the sample preparation and test runner scripts. The [historical carbon studies](design_refs/README.md) and [Workspace design reference](design-reference/WORKSPACE_IMPLEMENTATION_REFERENCE.md) record earlier UI decisions. Godot excludes tests and design references from the exported app. The audit directory also contains a .gdignore marker.
 
 The acoustic recordings are adapted from [Salamander Grand Piano V3](https://github.com/sfzinstruments/SalamanderGrandPiano) by Alexander Holm, under [CC BY 3.0 Unported](assets/piano/LICENSE.txt). See the [full attribution](assets/piano/ATTRIBUTION.txt). Each of the 88 keys uses one of 30 recordings within one nominal semitone, with fine tuning based on the recorded pitch. The WAV files are included. To regenerate them from the pinned source with Python and FFmpeg, run `python tools/prepare_piano.py`. Pass `--extended-only` to rebuild only the 13 added recordings. Source downloads are cached in the ignored `.godot/checks/piano-source/` directory.
 
@@ -105,7 +118,7 @@ The [Bravura music font](https://github.com/steinbergmedia/bravura) is bundled u
 
 On Android, open **Инструменты → MIDI-клавиатура**. Grant the requested permission, choose **Найти устройства**, select a Bluetooth MIDI instrument, and choose **Подключиться**. Choose **Экран** or **MIDI** in the panel. If using a Roland FP-30X, first close Roland Piano App or disconnect the instrument in that app.
 
-The Workspace card remembers the last successfully connected instrument and offers one-tap reconnect. **Диагностика** displays note attacks, releases, and CC64. See the [transport and recovery details](docs/CURRENT_STATE.md#bluetooth-midi-usb-midi-и-восстановление-связи) and [hardware checklist](docs/CURRENT_STATE.md#требует-проверки-на-оборудовании-и-подтверждения-пользователя). USB MIDI is outside the current implementation.
+The Workspace card remembers the last successfully connected instrument and offers one-tap reconnect. **Диагностика** displays note attacks, releases, and CC64. See the [MIDI and audio pipeline](docs/audit/04_MIDI_AND_AUDIO.md) and [hardware checklist](docs/audit/07_TESTING_AND_BUILD.md#android-and-physical-instrument-acceptance). USB MIDI is outside the current implementation.
 
 ## Build the Android debug APK
 
@@ -126,7 +139,7 @@ Copy the resulting APK to the phone and open it in the file manager. If prompted
 
 ## Run regression checks
 
-See the [current verification results](docs/CURRENT_STATE.md#проверено-автоматически).
+See the [current verification results](docs/audit/evidence/VALIDATION.md). On 20 December 2026, 16 headless Godot suites, Dragon/core/MIDI windowed runs, and 15 JVM tests passed. Import and resource-leak warnings are recorded. The broader resolution matrix below is useful for repeating historical checks.
 
 Run these commands from the project directory in PowerShell 7 (`pwsh`). The smoke script covers the practice modes, seeded music-theory checks, held-key input, pagination, settings, and Free Piano. Graphical runs also test mixed audio and save a stereo WAV of the chord transition under `.godot/checks/smoke/0.7.2/`. The 405×900 run exports written exercises to `builds/0.7.2-exercise-examples.md` and captures landscape exercise screenshots.
 
@@ -172,4 +185,4 @@ Circle checks cover every written major and minor key, both enharmonic spellings
 
 Harmony Lab checks cover root selection, enharmonic spelling, staff-card auditions, voicings and both clefs, both sequence views, effective pattern inheritance, deterministic accompaniment timing, A/B playback and example copies, touch gestures, project recovery, and schema 1 and 2 import and export. The interchange test exercises the system picker callback with a Windows path. The actual Android picker is part of on-device testing. The Melodies, Circle, and Harmony Lab regression captures go to `builds/screenshots/0.7.2-regression/`.
 
-See the [current limitations and deferred work](docs/CURRENT_STATE.md#известные-проблемы-и-ограничения). The tracked pedagogy backlog is in [issue #1](https://github.com/Abadonael/NiksPiano/issues/1) and [issue #2](https://github.com/Abadonael/NiksPiano/issues/2).
+See the [current limitations and debt](docs/audit/08_KNOWN_ISSUES_AND_DEBT.md). Android hardware confirmation, audible latency measurement, APK-to-source identity, several Dragon rendering issues and parts of the pedagogy roadmap remain open. The tracked pedagogy backlog is in [issue #1](https://github.com/Abadonael/NiksPiano/issues/1) and [issue #2](https://github.com/Abadonael/NiksPiano/issues/2).
