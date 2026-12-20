@@ -2,6 +2,7 @@ extends Control
 
 signal closed
 signal midi_diagnostics_requested
+signal dragon_adventure_requested
 
 const Finish := preload("res://scripts/finish.gd")
 const HeaderButton := preload("res://scripts/header_button.gd")
@@ -12,6 +13,7 @@ var _card: Panel
 var _scroll: ScrollContainer
 var _body: VBoxContainer
 var _close: HeaderButton
+var _dragon: Button
 
 
 func _ready() -> void:
@@ -67,6 +69,15 @@ func _ready() -> void:
 	midi.add_theme_font_size_override("font_size", 25)
 	midi.pressed.connect(func() -> void: midi_diagnostics_requested.emit())
 	_body.add_child(midi)
+	_dragon = Button.new()
+	_dragon.name = "DragonAdventureLink"
+	_dragon.text = "Dragon Adventure"
+	_dragon.custom_minimum_size.y = 64
+	_dragon.theme = midi.theme
+	_dragon.theme_type_variation = midi.theme_type_variation
+	_dragon.add_theme_font_size_override("font_size", 25)
+	_dragon.pressed.connect(func() -> void: dragon_adventure_requested.emit())
+	_body.add_child(_dragon)
 	_add_heading("ЗВУК")
 	_add_line("Salamander Grand Piano V3", 31, Finish.WHITE, 0.75)
 	_add_line("Автор — Alexander Holm. Репак FLAC, настройки строя и смещения начала семплов — ремап kinwie.")
@@ -93,6 +104,10 @@ func open() -> void:
 	show()
 	_scroll.scroll_vertical = 0
 	_close.grab_focus()
+
+
+func focus_dragon_link() -> void:
+	_dragon.grab_focus()
 
 
 func _input(event: InputEvent) -> void:

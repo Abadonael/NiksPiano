@@ -1,0 +1,12 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://dragon_adventure/level.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+dragon_id = &"cloud"
+title = "Cloud"
+keyboard_c = 72
+notes = Array[int]([72, 74, 76, 77, 79, 81, 83])
+obstacles = Array[int]([3])
+landscape_tint = Color(0.9, 0.96, 1, 1)

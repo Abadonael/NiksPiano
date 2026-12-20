@@ -1,8 +1,8 @@
 # Nik's Piano
 
-Nik's Piano **0.7.18** (Android **versionCode 42**) is an offline piano, music trainer, and chord progression editor built with Godot 4.7.2 and GDScript. It uses the Compatibility renderer, with portrait note training, Circle of Fifths, and Harmony Lab, and landscape piano practice.
+Nik's Piano **0.7.20** (Android **versionCode 44**) is an offline piano, music trainer, and chord progression editor built with Godot 4.7.2 and GDScript. It uses the Compatibility renderer, with portrait note training, Circle of Fifths, and Harmony Lab, and landscape piano practice.
 
-The current source snapshot is on the [0.7.18 RC2 branch](https://github.com/Abadonael/NiksPiano/tree/codex/v0.7.18-rc.2). The [technical snapshot](docs/CURRENT_STATE.md) documents the exercise rules, differences between screen and physical keyboard input, architecture, backlog, and verification.
+The [0.7.18 RC2 technical snapshot](docs/CURRENT_STATE.md) documents the existing exercise rules, differences between screen and physical keyboard input, architecture, and verification. The [Dragon Adventure iteration notes](docs/dragon_adventure/ITERATION_2.md) cover continuous flight, the six dragons, and the local test profile.
 
 ## Run on Windows
 
@@ -18,6 +18,8 @@ $godot = 'C:\path\to\Godot_v4.7.2-stable_win64_console.exe'
 ## Practice and theory
 
 The Workspace offers **По нотному стану**, **По названию**, **Аккорды**, **Мелодии**, **Квинтовый круг**, **Гармоническая лаборатория**, **Свободная клавиатура**, and **MIDI-клавиатура**. See the [complete exercise and input matrix](docs/CURRENT_STATE.md#упражнения-и-проверка-ответов) for settings, accepted answers, and feedback.
+
+Open **ⓘ → Dragon Adventure**, then choose Forest to read C4–F4 in treble clef. Each dragon keeps its own stars and opens the next dragon at ten stars. Play on the screen or connect a Bluetooth MIDI piano through the existing MIDI panel. The game enlarges the staff when the instrument connects and restores the screen keys when it disconnects.
 
 ## Harmony Lab
 
@@ -115,7 +117,7 @@ Run from the checkout root in PowerShell.
 $godot = 'C:\path\to\Godot_v4.7.2-stable_win64_console.exe'
 & .\android\build\gradlew.bat -p native/bluetooth_midi testReleaseUnitTest stageGodotPlugin
 New-Item -ItemType Directory -Force -Path builds/android | Out-Null
-& $godot --headless --path . --export-debug Android builds/android/NiksPiano-0.7.18-midi-reconnect-rc2-debug.apk
+& $godot --headless --path . --export-debug Android builds/android/NiksPiano-0.7.20-dragon-adventure-debug.apk
 ```
 
 To sign with both APK Signature Scheme v2 and v3, run `apksigner sign --ks <debug-keystore> --ks-key-alias <alias> --v2-signing-enabled true --v3-signing-enabled true <apk>` with the same keystore selected for the Godot export. Verify with `apksigner verify --verbose --print-certs <apk>`.

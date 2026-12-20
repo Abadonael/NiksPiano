@@ -18,6 +18,8 @@ const FREE_SCENE := preload("res://free_piano.tscn")
 const PianoAudio := preload("res://scripts/piano_audio.gd")
 const HarmonyLab := preload("res://scripts/harmony_lab.gd")
 const MidiDiagnostics := preload("res://scripts/midi_diagnostics.gd")
+const Adventure := preload("res://dragon_adventure/adventure.gd")
+const ADVENTURE_SCENE := preload("res://dragon_adventure/adventure.tscn")
 const Event := preload("res://scripts/musical_event.gd")
 const Finish := preload("res://scripts/finish.gd")
 const Style := preload("res://scripts/workspace_style.gd")
@@ -39,6 +41,9 @@ var _circle_practice: CirclePractice
 var _free_piano: FreePiano
 var _harmony_lab: HarmonyLab
 var _midi_panel: MidiDiagnostics
+var _adventure: Adventure
+var _adventure_return_scale: Vector2i
+var _adventure_return_orientation: DisplayServer.ScreenOrientation
 var _midi_return_focus: Control
 var _midi_choice: PanelContainer
 var _midi_choice_label: Label
@@ -84,6 +89,7 @@ func _ready() -> void:
 	_menu.start_requested.connect(_show_game)
 	_menu.midi_requested.connect(_open_midi_panel)
 	_menu.midi_diagnostics_requested.connect(_open_midi_panel.bind(true))
+	_menu.dragon_adventure_requested.connect(_open_adventure)
 	add_child(_menu)
 	_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	background.hide()
@@ -171,6 +177,8 @@ func _notification(what: int) -> void:
 		return
 	if _midi_panel != null and _midi_panel.visible:
 		_close_midi_panel()
+	elif is_instance_valid(_adventure):
+		_adventure.handle_back()
 	elif _pending_midi_start.is_valid():
 		_cancel_midi_start()
 	elif _harmony_lab != null and _harmony_lab.visible:
@@ -189,6 +197,37 @@ func _notification(what: int) -> void:
 func _save_sound(enabled: bool) -> void:
 	preferences.sound_enabled = enabled
 	preferences.save()
+
+
+func _open_adventure() -> void:
+	if not _menu.visible or _midi_panel.visible or is_instance_valid(_adventure):
+		return
+	_adventure_return_scale = get_window().content_scale_size
+	if OS.get_name() == "Android":
+		_adventure_return_orientation = DisplayServer.screen_get_orientation()
+	_set_landscape(true)
+	_menu.hide()
+	_adventure = ADVENTURE_SCENE.instantiate()
+	_adventure.audio = _audio
+	_adventure.closed.connect(_close_adventure)
+	_adventure.midi_requested.connect(_open_midi_panel)
+	add_child(_adventure)
+	move_child(_adventure, _midi_panel.get_index())
+
+
+func _close_adventure() -> void:
+	if not is_instance_valid(_adventure):
+		return
+	_adventure.leave()
+	_adventure.queue_free()
+	_adventure = null
+	if OS.get_name() == "Android":
+		DisplayServer.screen_set_orientation(_adventure_return_orientation)
+	else:
+		_set_landscape(false)
+	get_window().content_scale_size = _adventure_return_scale
+	_menu.show()
+	_menu._credits.focus_dragon_link()
 
 
 func _show_game() -> void:

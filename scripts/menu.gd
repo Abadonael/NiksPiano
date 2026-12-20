@@ -3,6 +3,7 @@ extends Control
 signal start_requested
 signal midi_requested
 signal midi_diagnostics_requested
+signal dragon_adventure_requested
 
 const Finish := preload("res://scripts/finish.gd")
 const Style := preload("res://scripts/workspace_style.gd")
@@ -194,6 +195,7 @@ func _ready() -> void:
 	_credits.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	_credits.closed.connect(close_credits)
 	_credits.midi_diagnostics_requested.connect(func() -> void: midi_diagnostics_requested.emit())
+	_credits.dragon_adventure_requested.connect(func() -> void: dragon_adventure_requested.emit())
 	_midi.connection_changed.connect(_refresh_midi_entry.unbind(3))
 	_midi.quick_reconnect_changed.connect(_refresh_midi_entry)
 	_midi.input_source_changed.connect(_refresh_midi_entry)
