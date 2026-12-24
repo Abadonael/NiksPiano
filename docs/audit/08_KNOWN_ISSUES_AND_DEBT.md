@@ -1,5 +1,13 @@
 # Known issues and technical debt
 
+## Dragon Adventure 0.8.0 visual backlog
+
+- Sun has a visible head artifact in the accepted artwork.
+- Forest has occasional wing-pose cuts and held-keyframe stepping at handoffs, small paw-edge artifacts in intermediate paintings, apparent differences in paw size between airborne and grounded poses, and discrete changes to ornaments and sprigs between painted keys.
+- Forest's mobile textures can look softer at larger display sizes. The [Forest mobile test report](../dragon_adventure/FOREST_MOBILE_TEST.md#known-limitations-and-stop-point) records the affected assets and transitions.
+
+## Historical 0.7.20 audit backlog
+
 Severity is preliminary audit triage (high = material reliability/educational effect, medium = significant UX/maintenance, low = limited effect). Evidence statuses distinguish proven source behavior, reported defects, historical records and hypotheses. No fixes undertaken.
 
 | Issue and severity | Evidence and affected components | Impact / verification | Investigation direction |

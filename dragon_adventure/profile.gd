@@ -2,34 +2,30 @@ extends RefCounted
 
 const Family := preload("res://dragon_adventure/family.gd")
 const Level := preload("res://dragon_adventure/level.gd")
+const RELEASE_RESET := "reset_0_8_0"
 
 var god_mode: bool
-var _directory: String
 var _path: String
 var _config := ConfigFile.new()
 
 
 func _init(directory: String, is_god_mode: bool) -> void:
-	_directory = directory
 	god_mode = is_god_mode
 	_path = directory.path_join("dragon_adventure_god.cfg" if god_mode else "dragon_adventure_player.cfg")
-	if _config.load(_path) == OK or _config.load(_path + ".bak") == OK:
-		return
-	_config = ConfigFile.new()
-	if not god_mode:
-		_migrate_pilot()
-
-
-func _migrate_pilot() -> void:
-	var legacy := ConfigFile.new()
-	if legacy.load(_directory.path_join("dragon_adventure.cfg")) != OK:
-		return
-	for index in Family.LEVELS.size():
-		var id := Family.LEVELS[index].dragon_id
-		if legacy.has_section_key(id, "stars"):
-			_config.set_value(id, "stars", maxi(0, int(legacy.get_value(id, "stars"))))
-	_update_unlocks()
-	save()
+	var loaded := _config.load(_path) == OK or _config.load(_path + ".bak") == OK
+	if not loaded:
+		_config = ConfigFile.new()
+	# Pre-release profiles and pilot saves start over. Commit the marker with the reset.
+	if not _config.get_value("profile", RELEASE_RESET, false):
+		for level in Family.LEVELS:
+			if _config.has_section(level.dragon_id):
+				_config.erase_section(level.dragon_id)
+		_config.set_value("profile", "selected", "forest")
+		_config.set_value("profile", RELEASE_RESET, true)
+		if loaded:
+			save()
+	elif _update_unlocks():
+		save()
 
 
 func selected() -> int:
@@ -41,6 +37,7 @@ func selected() -> int:
 
 
 func select_dragon(index: int) -> void:
+	if not is_available(index): return
 	_config.set_value("profile", "selected", String(Family.LEVELS[index].dragon_id))
 	save()
 
@@ -50,7 +47,7 @@ func stars(index: int) -> int:
 
 
 func is_available(index: int) -> bool:
-	return index == 0 or god_mode or _config.get_value(Family.LEVELS[index].dragon_id, "unlocked", false)
+	return Family.is_released(index) and (index == 0 or god_mode or _config.get_value(Family.LEVELS[index].dragon_id, "unlocked", false))
 
 
 func read_progress(level: Level) -> Dictionary:
@@ -69,15 +66,21 @@ func write_progress(level: Level, progress: Dictionary) -> void:
 	save()
 
 
-func _update_unlocks() -> void:
-	for index in range(1, Family.LEVELS.size()):
-		if stars(index - 1) >= Family.LEVELS[index - 1].stars_to_unlock_next:
-			_config.set_value(Family.LEVELS[index].dragon_id, "unlocked", true)
+func _update_unlocks() -> bool:
+	var changed := false
+	for step in range(1,Family.RELEASED.size()):
+		var previous := Family.RELEASED[step-1]
+		var next := Family.LEVELS[Family.RELEASED[step]]
+		if stars(previous) >= Family.LEVELS[previous].stars_to_unlock_next and not _config.get_value(next.dragon_id,"unlocked",false):
+			_config.set_value(next.dragon_id,"unlocked",true)
+			changed = true
+	return changed
 
 
 func reset_test_progress() -> void:
 	if god_mode:
 		_config.clear()
+		_config.set_value("profile", RELEASE_RESET, true)
 		save()
 
 

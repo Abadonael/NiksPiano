@@ -19,6 +19,7 @@ const PianoAudio := preload("res://scripts/piano_audio.gd")
 const HarmonyLab := preload("res://scripts/harmony_lab.gd")
 const MidiDiagnostics := preload("res://scripts/midi_diagnostics.gd")
 const Adventure := preload("res://dragon_adventure/adventure.gd")
+const DragonProfile := preload("res://dragon_adventure/profile.gd")
 const ADVENTURE_SCENE := preload("res://dragon_adventure/adventure.tscn")
 const Event := preload("res://scripts/musical_event.gd")
 const Finish := preload("res://scripts/finish.gd")
@@ -63,6 +64,9 @@ var _android_window_mode: DisplayServer.WindowMode
 
 
 func _ready() -> void:
+	if OS.has_feature("android"):
+		DragonProfile.new("user://", false)
+		DragonProfile.new("user://", true)
 	get_window().title = PRODUCT_TITLE
 	_portrait_scale = get_window().content_scale_size
 	var background := ColorRect.new()

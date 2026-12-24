@@ -27,6 +27,7 @@ var target: Notes.Pitch
 var mistake := -1
 var midi_mistake: Notes.Pitch
 var target_ink := INK
+var fit_played_pitch := false
 var _space := SPACE
 var _bottom := 0.0
 var _below := 1.7
@@ -46,6 +47,16 @@ func fit_notation(preferred_bottom: float, question_steps: Vector2i) -> void:
 	_below = maxf(1.7, -question_steps.x * 0.5 + 1.55)
 	_space = minf(SPACE, size.y / (above + _below))
 	_bottom = clampf(preferred_bottom, above * _space, size.y - _below * _space)
+	if fit_played_pitch and midi_mistake != null and not midi_mistake_visible():
+		var step := midi_mistake.step
+		var stem_up := step < STEM_UP_BELOW_STEP
+		var head_extent := 1.4 if midi_mistake.accidental != 0 else 0.5
+		above = maxf(above, step * 0.5 + (STEM_LENGTH if stem_up else head_extent))
+		_below = maxf(_below, -step * 0.5 + (head_extent if stem_up else STEM_LENGTH))
+		var padding := INK_PADDING + 0.5
+		_space = minf(_space, (size.y - padding * 2.0) / (above + _below))
+		_space = minf(_space, (size.x - SIDE_MARGIN - _target_x() - padding * 3.0) / 4.3)
+		_bottom = clampf(preferred_bottom, above * _space + padding, size.y - _below * _space - padding)
 	queue_redraw()
 
 
@@ -76,11 +87,11 @@ func midi_mistake_visible() -> bool:
 	if midi_mistake == null:
 		return false
 	var limits: Vector2i = Notes.REACH_LIMITS[Notes.Reach.FIVE]
-	if midi_mistake.step < limits.x or midi_mistake.step > limits.y:
+	if not fit_played_pitch and (midi_mistake.step < limits.x or midi_mistake.step > limits.y):
 		return false
 	var ink := _note_bounds(_midi_mistake_x(), midi_mistake.step, midi_mistake.accidental != 0)
 	var question_ink := _note_bounds(_target_x(), target.step)
-	var drawable := Rect2(SIDE_MARGIN, 0, size.x - SIDE_MARGIN * 2.0, notation_bottom())
+	var drawable := Rect2(SIDE_MARGIN, 0, size.x - SIDE_MARGIN * 2.0, size.y if fit_played_pitch else notation_bottom())
 	return drawable.encloses(ink) and ink.position.x > question_ink.end.x
 
 
@@ -106,7 +117,12 @@ func _target_x() -> float:
 
 
 func _midi_mistake_x() -> float:
-	return _target_x() + ERROR_GAP * _space
+	var x := _target_x() + ERROR_GAP * _space
+	if fit_played_pitch:
+		var question_right := _note_bounds(_target_x(), target.step).end.x
+		var played_left := _note_bounds(0.0, midi_mistake.step, midi_mistake.accidental != 0).position.x
+		x = maxf(x, question_right - played_left + 2.0)
+	return x
 
 
 func _step_y(step: int) -> float:

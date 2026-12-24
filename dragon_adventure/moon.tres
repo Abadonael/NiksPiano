@@ -8,5 +8,5 @@ dragon_id = &"moon"
 title = "Moon"
 keyboard_octaves = 2
 notes = Array[int]([60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83])
-obstacles = Array[int]([2])
+obstacles = Array[int]([0,2])
 landscape_tint = Color(0.81, 0.83, 0.97, 1)

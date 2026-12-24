@@ -1,0 +1,253 @@
+{
+  "duration": 1.45,
+  "key_times": [
+    0.0,
+    0.18,
+    0.62,
+    0.84,
+    1.14
+  ],
+  "airborne_descent_end": 0.62,
+  "start_head": [
+    650.7,
+    337.2
+  ],
+  "contact_head": [
+    670.2615450679613,
+    452.06586015647946
+  ],
+  "plant_near_forepaw": [
+    534.9333333333334,
+    765.1818181818182
+  ],
+  "frames": [
+    {
+      "file": "01_airborne_approved.png",
+      "size": [
+        900,
+        900
+      ],
+      "sha256": "8d303686446e1c5c5db8a7835fbf71e8b0cca22ddc0f88a49d8cfbc9507818bb",
+      "scale": 1.0,
+      "head_landmarks": [
+        [
+          650.7,
+          337.2
+        ],
+        [
+          721.0,
+          326.6
+        ],
+        [
+          605.8,
+          263.0
+        ],
+        [
+          699.5,
+          359.7
+        ]
+      ],
+      "head_fit_rms_artist_pixels": 0.0,
+      "near_forepaw_source": null,
+      "far_forepaw_source": null,
+      "origin": [
+        0.0,
+        0.0
+      ],
+      "near_sole_registered": null,
+      "far_sole_registered": null
+    },
+    {
+      "file": "02_approach.png",
+      "size": [
+        1536,
+        1024
+      ],
+      "sha256": "3db6d6173306919cc8bfcdd0a604688b835e64a4d632552e26fc491c4378007b",
+      "scale": 0.6118471289877565,
+      "head_landmarks": [
+        [
+          1146.7,
+          363.5
+        ],
+        [
+          1258.9,
+          337.4
+        ],
+        [
+          1059.8,
+          249.0
+        ],
+        [
+          1231.2,
+          395.7
+        ]
+      ],
+      "head_fit_rms_artist_pixels": 4.24064590678515,
+      "near_forepaw_source": [
+        1059.5,
+        849.0
+      ],
+      "far_forepaw_source": [
+        1165.34,
+        815.0
+      ],
+      "origin": [
+        -50.90510281026036,
+        114.79356861295051
+      ],
+      "near_sole_registered": [
+        597.3469303522677,
+        634.2517811235557
+      ],
+      "far_sole_registered": [
+        662.1048304843317,
+        613.4489787379721
+      ]
+    },
+    {
+      "file": "03_forepaw_contact.png",
+      "size": [
+        1536,
+        1024
+      ],
+      "sha256": "44df3bb844ef94139a86e5ab24dca480ee5409aad61762bfdca367cad6ce3163",
+      "scale": 0.6162486873161558,
+      "head_landmarks": [
+        [
+          1178.5,
+          391.9
+        ],
+        [
+          1290.9,
+          362.6
+        ],
+        [
+          1089.1,
+          276.9
+        ],
+        [
+          1262.4,
+          424.8
+        ]
+      ],
+      "head_fit_rms_artist_pixels": 2.9237989456490783,
+      "near_forepaw_source": [
+        958.9,
+        900.0
+      ],
+      "far_forepaw_source": [
+        1070.11,
+        891.0
+      ],
+      "origin": [
+        -55.98753293412835,
+        210.557999597278
+      ],
+      "near_sole_registered": [
+        534.9333333333334,
+        765.1818181818182
+      ],
+      "far_sole_registered": [
+        603.4663498497631,
+        759.6355799959728
+      ]
+    },
+    {
+      "file": "04_weight_transfer.png",
+      "size": [
+        1326,
+        1187
+      ],
+      "sha256": "3adc7e75a0d509a8d0d132d83b617f354bce451c0be863f2d7af5836f8230c44",
+      "scale": 0.5679415931139086,
+      "head_landmarks": [
+        [
+          1039.8,
+          449.4
+        ],
+        [
+          1164.2,
+          417.5
+        ],
+        [
+          941.8,
+          323.8
+        ],
+        [
+          1133.6,
+          480.4
+        ]
+      ],
+      "head_fit_rms_artist_pixels": 2.141248234430672,
+      "near_forepaw_source": [
+        873.4,
+        1027.0
+      ],
+      "far_forepaw_source": [
+        979.88,
+        1017.0
+      ],
+      "origin": [
+        38.893145907645646,
+        181.90580205383412
+      ],
+      "near_sole_registered": [
+        534.9333333333334,
+        765.1818181818182
+      ],
+      "far_sole_registered": [
+        595.4077541681024,
+        759.5024022506791
+      ]
+    },
+    {
+      "file": "05_seated_approved.png",
+      "size": [
+        419,
+        375
+      ],
+      "sha256": "9f0d164f4115189b00939c1b4fe1279f07fffea8d42d22f04423410faf26a7a1",
+      "scale": 1.393939393939394,
+      "head_landmarks": [
+        [
+          343.3,
+          117.1
+        ],
+        [
+          395.5,
+          104.4
+        ],
+        [
+          302.2,
+          67.8
+        ],
+        [
+          382.6,
+          130.9
+        ]
+      ],
+      "head_fit_rms_artist_pixels": 1.3293037379376718e-14,
+      "near_forepaw_source": [
+        311.3,
+        366.0
+      ],
+      "far_forepaw_source": [
+        354.3,
+        360.0
+      ],
+      "origin": [
+        101.0,
+        255.0
+      ],
+      "near_sole_registered": [
+        534.9333333333334,
+        765.1818181818182
+      ],
+      "far_sole_registered": [
+        594.8727272727274,
+        756.8181818181819
+      ]
+    }
+  ]
+}

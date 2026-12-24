@@ -225,9 +225,11 @@ func _layout() -> void:
 	var grid_top := top.y + header + margin * 0.35
 	var card_size := Vector2((bounds.size.x - 4.0 * margin) / 3.0,
 		(bounds.end.y - grid_top - 2.0 * margin) / 2.0)
-	for index in _cards.size():
+	var card_order := [0,1,4,2,3,5]
+	for position_index in _cards.size():
+		var index: int = card_order[position_index]
 		@warning_ignore("integer_division")
-		var slot := Vector2(index % 3, index / 3)
+		var slot := Vector2(position_index % 3, position_index / 3)
 		_cards[index].position = Vector2(top.x, grid_top) + slot * (card_size + Vector2.ONE * margin)
 		_cards[index].size = card_size
 	_selection.queue_redraw()

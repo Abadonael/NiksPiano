@@ -48,7 +48,7 @@ func submit(pitch: int) -> Result:
 		magic = maxi(0, magic - 3)
 		streak = 0
 		_had_error = true
-		consecutive_errors = mini(consecutive_errors + 1, 2)
+		consecutive_errors = mini(consecutive_errors + 1, 3)
 		return Result.WRONG
 
 	consecutive_errors = 0

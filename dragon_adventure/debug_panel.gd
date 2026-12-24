@@ -26,10 +26,10 @@ func _ready() -> void:
 	var header := _row(rows)
 	var choose := OptionButton.new()
 	choose.size_flags_horizontal = SIZE_EXPAND_FILL
-	for level in Family.LEVELS:
-		choose.add_item(level.title)
-	choose.select(flight.dragon_index)
-	choose.item_selected.connect(func(index: int) -> void: dragon_requested.emit(index))
+	for index in Family.RELEASED:
+		choose.add_item(Family.LEVELS[index].title,index)
+	choose.select(choose.get_item_index(flight.dragon_index))
+	choose.item_selected.connect(func(index: int) -> void: dragon_requested.emit(choose.get_item_id(index)))
 	header.add_child(choose)
 	_action(header, "Готово", func() -> void: close_requested.emit())
 
@@ -56,6 +56,7 @@ func _ready() -> void:
 	var poses := _row(rows)
 	_action(poses, "Мимика", flight._stage.rig.annoy)
 	_action(poses, "Посадка", flight._stage.rig.land)
+	_action(poses, "Отдых", flight._stage.rig.rest)
 	_action(poses, "Взлёт", flight._stage.rig.takeoff)
 
 	var attempts := _row(rows)

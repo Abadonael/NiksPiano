@@ -9,3 +9,4 @@ title = "Forest"
 clef = 0
 keyboard_c = 60
 notes = Array[int]([60, 62, 64, 65])
+obstacles = Array[int]([0, 2])

@@ -1,4 +1,13 @@
-# Nik's Piano 0.7.18 · технический срез RC2
+# Nik's Piano 0.8.0 — Dragon Adventure
+
+- Android release uses versionCode **46**, package `com.abadonael.nikspiano`, the existing ARM64 Gradle preset, and the same signing key as 0.7.21.
+- Player mode starts at Forest and unlocks Sun, then Moon. All three are available in God Mode. Flower, Cloud, and Crystal remain locked in both profiles.
+- On the first Android launch, the upgrade resets stars, magic, streaks, unfinished rounds, and progression unlocks for both profiles. Each profile saves its reset marker alongside its progress. The migration touches only Dragon Adventure profile files.
+- Gameplay, scoring, magic progression, visuals, MIDI routing, and note feedback are frozen for this release. See the [release notes and verification](releases/v0.8.0.md) and [visual backlog](audit/08_KNOWN_ISSUES_AND_DEBT.md#dragon-adventure-080-visual-backlog).
+
+---
+
+# Historical snapshot · Nik's Piano 0.7.18 RC2
 
 Состояние на 4 декабря 2026 года. Версия приложения **0.7.18**, Android **versionCode 42**, пакет `com.abadonael.nikspiano`. Источники версии — [project.godot](../project.godot) и [export_presets.cfg](../export_presets.cfg). Код этого среза соответствует тегу `v0.7.18-rc.2` (коммит `4e9ed33`). Актуальный срез с документацией находится в ветке `codex/v0.7.18-rc.2`. Ветка GitHub по умолчанию `main` на дату среза указывает на 0.7.11.
 

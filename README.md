@@ -1,6 +1,6 @@
 # Nik's Piano
 
-Nik's Piano **0.7.20** (Android **versionCode 44**) is an offline piano, music trainer, and chord progression editor built with Godot 4.7.2 and GDScript. It helps learners connect written music to piano pitches, recognize and construct chords and intervals, read melodies, and explore harmony. The Russian-language interface uses the Compatibility renderer, with portrait and landscape layouts.
+Nik's Piano **0.8.0** (Android **versionCode 46**) is an offline piano, music trainer, and chord progression editor built with Godot 4.7.2 and GDScript. It helps learners connect written music to piano pitches, recognize and construct chords and intervals, read melodies, and explore harmony. The Russian-language interface uses the Compatibility renderer, with portrait and landscape layouts.
 
 The project is under active development. Windows supports mouse/touch practice and synthetic MIDI tests. Android ARM64 devices (API 24+, OpenGL ES 3.0) additionally support Bluetooth MIDI. USB MIDI, native desktop MIDI and iOS are outside the current implementation.
 
@@ -8,7 +8,7 @@ The project is under active development. Windows supports mouse/touch practice a
 
 The [independent audit guide](docs/audit/00_AUDIT_GUIDE.md) documents the full implementation, evidence, reproducibility and open issues. It identifies the source baseline, current APK metadata, and limits of automated and device validation. The [feature inventory](docs/audit/01_CURRENT_STATE.md), [architecture](docs/audit/02_ARCHITECTURE.md), [music engine](docs/audit/03_MUSIC_ENGINE.md), [MIDI and audio](docs/audit/04_MIDI_AND_AUDIO.md), [Dragon Adventure](docs/audit/05_DRAGON_ADVENTURE.md), [rendering](docs/audit/06_RENDERING_AND_ASSETS.md), [build and tests](docs/audit/07_TESTING_AND_BUILD.md), [known issues](docs/audit/08_KNOWN_ISSUES_AND_DEBT.md), [source map](docs/audit/09_SOURCE_CODE_MAP.md) and [audit questions](docs/audit/10_AUDIT_QUESTIONS.md) provide the auditor's entry points.
 
-The [0.7.18 RC2 technical snapshot](docs/CURRENT_STATE.md) documents the existing exercise rules, differences between screen and physical keyboard input, architecture, and verification. The [Dragon Adventure iteration notes](docs/dragon_adventure/ITERATION_2.md) cover continuous flight, the six dragons, and the local test profile.
+The [current state](docs/CURRENT_STATE.md) summarizes 0.8.0 and includes the 0.7.18 RC2 technical snapshot. The [0.8.0 release notes](docs/releases/v0.8.0.md) cover the Android upgrade and Dragon Adventure progress reset.
 
 ## Run on Windows
 
@@ -25,11 +25,13 @@ $godot = 'C:\path\to\Godot_v4.7.2-stable_win64_console.exe'
 
 The Workspace offers **По нотному стану**, **По названию**, **Аккорды**, **Мелодии**, **Квинтовый круг**, **Гармоническая лаборатория**, **Свободная клавиатура**, and **MIDI-клавиатура**. See the [current feature inventory](docs/audit/01_CURRENT_STATE.md#feature-inventory) for settings, accepted answers, and verification. The original modes include direct staff/note-name reading, chord finding, triad recognition/construction/inversions, first phrases, melodic reading, arpeggios, harmonic intervals, key signatures, and major/minor Circle of Fifths practice. Staff reading uses treble/bass and ledger lines. Screen and MIDI grading differ where octave matters; Free Piano provides 88 playable pitches.
 
-## Dragon Adventure (experimental)
+## Dragon Adventure
 
-Open **ⓘ → Dragon Adventure**, choose Forest to read C4–F4 in treble clef, then progressively unlock Sun, Flower, Cloud, Moon (two octaves), and Crystal (bass). Correct answers advance the world and increase magic; three first-attempt answers give a star. Each dragon keeps its own stars and opens the next at ten stars. Play on screen or connect a Bluetooth MIDI piano via the existing panel. The game enlarges the staff when the instrument connects and restores the screen keys on loss.
+Open **ⓘ → Dragon Adventure**. Player mode starts with Forest (C4–F4) and unlocks Sun (C4–B4), then Moon (C4–B5). Each correct answer advances the world and adds magic. Three first-attempt correct answers earn a star, and ten stars open the next dragon. The staff enlarges when a Bluetooth MIDI piano connects and the screen keys return when it disconnects.
 
-Player is the default profile; hold the profile icon for 1.15 seconds to access God Mode with all six dragons, phase/pose controls and separate test progress. Player and God Mode save separately and share MIDI/audio settings. It is an experimental module and may later become a standalone application. Forest has partially articulated animations; the other five use whole-character standing portraits. Visible magic, edge remnants and Cloud obstacle contrast are open issues. [Implementation and ranges](docs/audit/05_DRAGON_ADVENTURE.md).
+Hold the profile icon for 1.15 seconds to open God Mode, which gives immediate access to Forest, Sun, and Moon and provides phase and pose controls. Flower, Cloud, and Crystal stay locked in both modes. The modes save their progress separately and share MIDI and audio settings.
+
+On the first Android launch after upgrading to 0.8.0, both Dragon Adventure profiles reset their stars, magic, streaks, unfinished rounds, and earned unlocks. New progress saves normally. The upgrade keeps Nik's Piano settings, MIDI configuration, and progress in other modes.
 
 ## Harmony Lab
 
@@ -105,7 +107,7 @@ Android uses the Storage Access Framework. Choose a local destination such as Do
 
 - `project.godot`, `main.tscn`, and `free_piano.tscn` define the project and entry scenes.
 - `scripts/` contains trainers, piano, audio, settings, navigation, MIDI routing and Harmony Lab. `assets/` contains samples, font, shader, icons and attribution. `default_bus_layout.tres` defines the master limiter.
-- `dragon_adventure/` contains the experimental scene, six level resources, round/profile, rendering scripts and art.
+- `dragon_adventure/` contains the adventure scene, level resources, round and profile logic, rendering scripts, and art.
 - `native/bluetooth_midi/` contains Java 17 Android MIDI plugin source and JVM tests; `addons/bluetooth_midi/` registers the rebuildable AAR. Android SDK 36, AGP 8.6.1, Gradle 8.11.1, JUnit 4.13.2.
 - `docs/audit/` contains the English audit and evidence. Historical documentation and concept references remain in `docs/`.
 - `tests/` contains the regression suite, `tools/` contains the sample preparation and test runner scripts. The [historical carbon studies](design_refs/README.md) and [Workspace design reference](design-reference/WORKSPACE_IMPLEMENTATION_REFERENCE.md) record earlier UI decisions. Godot excludes tests and design references from the exported app. The audit directory also contains a .gdignore marker.
@@ -130,16 +132,16 @@ Run from the checkout root in PowerShell.
 $godot = 'C:\path\to\Godot_v4.7.2-stable_win64_console.exe'
 & .\android\build\gradlew.bat -p native/bluetooth_midi testReleaseUnitTest stageGodotPlugin
 New-Item -ItemType Directory -Force -Path builds/android | Out-Null
-& $godot --headless --path . --export-debug Android builds/android/NiksPiano-0.7.20-dragon-adventure-debug.apk
+& $godot --headless --path . --export-debug Android builds/android/NiksPiano-0.8.0-Dragon-Adventure.apk
 ```
 
 To sign with both APK Signature Scheme v2 and v3, run `apksigner sign --ks <debug-keystore> --ks-key-alias <alias> --v2-signing-enabled true --v3-signing-enabled true <apk>` with the same keystore selected for the Godot export. Verify with `apksigner verify --verbose --print-certs <apk>`.
 
-Copy the resulting APK to the phone and open it in the file manager. If prompted, allow installation from that file manager, then tap **Install**. Open **Nik's Piano** from the launcher.
+Install over the existing app with `adb install -r '.\builds\android\NiksPiano-0.8.0-Dragon-Adventure.apk'`, or open the APK from the phone's file manager. Open **Nik's Piano** from the launcher to apply the reset.
 
 ## Run regression checks
 
-See the [current verification results](docs/audit/evidence/VALIDATION.md). On 20 December 2026, 16 headless Godot suites, Dragon/core/MIDI windowed runs, and 15 JVM tests passed. Import and resource-leak warnings are recorded. The broader resolution matrix below is useful for repeating historical checks.
+See the [0.8.0 verification results](docs/releases/v0.8.0.md#verification) and the [historical 0.7.20 audit results](docs/audit/evidence/VALIDATION.md).
 
 Run these commands from the project directory in PowerShell 7 (`pwsh`). The smoke script covers the practice modes, seeded music-theory checks, held-key input, pagination, settings, and Free Piano. Graphical runs also test mixed audio and save a stereo WAV of the chord transition under `.godot/checks/smoke/0.7.2/`. The 405×900 run exports written exercises to `builds/0.7.2-exercise-examples.md` and captures landscape exercise screenshots.
 
@@ -185,4 +187,4 @@ Circle checks cover every written major and minor key, both enharmonic spellings
 
 Harmony Lab checks cover root selection, enharmonic spelling, staff-card auditions, voicings and both clefs, both sequence views, effective pattern inheritance, deterministic accompaniment timing, A/B playback and example copies, touch gestures, project recovery, and schema 1 and 2 import and export. The interchange test exercises the system picker callback with a Windows path. The actual Android picker is part of on-device testing. The Melodies, Circle, and Harmony Lab regression captures go to `builds/screenshots/0.7.2-regression/`.
 
-See the [current limitations and debt](docs/audit/08_KNOWN_ISSUES_AND_DEBT.md). Android hardware confirmation, audible latency measurement, APK-to-source identity, several Dragon rendering issues and parts of the pedagogy roadmap remain open. The tracked pedagogy backlog is in [issue #1](https://github.com/Abadonael/NiksPiano/issues/1) and [issue #2](https://github.com/Abadonael/NiksPiano/issues/2).
+See the [0.8.0 visual backlog](docs/audit/08_KNOWN_ISSUES_AND_DEBT.md#dragon-adventure-080-visual-backlog). The pedagogy roadmap is tracked in [issue #1](https://github.com/Abadonael/NiksPiano/issues/1) and [issue #2](https://github.com/Abadonael/NiksPiano/issues/2).

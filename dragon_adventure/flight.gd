@@ -51,6 +51,7 @@ func _ready() -> void:
 	_stage.rig.show_magic(_round.magic, true)
 	_staff = Staff.new()
 	_staff.name = "Staff"
+	_staff.fit_played_pitch = true
 	_staff.mouse_filter = MOUSE_FILTER_IGNORE
 	var material_ink := ShaderMaterial.new()
 	material_ink.shader = STAFF_INK
@@ -128,9 +129,9 @@ func _submit(pitch: int, play_audio := false) -> void:
 		_stage.advance(result == Round.Result.STAR)
 		_show_question()
 	else:
-		_staff.target_ink = Staff.ERROR_INK
-		_staff.queue_redraw()
-		_stage.rig.wrong(_round.consecutive_errors)
+		_staff.show_midi_mistake(pitch)
+		_fit_staff()
+		_stage.wrong(_round.consecutive_errors)
 	_feedback_time = 0.22 if correct else 0.45
 
 
@@ -139,12 +140,14 @@ func _process(delta: float) -> void:
 		return
 	_feedback_time -= delta
 	if _feedback_time <= 0.0:
-		_show_question()
+		_staff.clear_midi_mistake()
+		_fit_staff()
 		_keyboard.show_feedback(-1, false)
 
 
 func _show_question() -> void:
 	_staff.show_note(Notes.sharp_spelled_pitch(_round.target, level.clef))
+	_fit_staff()
 
 
 func set_test_magic(value: int) -> void:
@@ -190,7 +193,7 @@ func _layout() -> void:
 	_staff.size = Vector2(minf(_staff_card.size.x - gap * 2.0, bounds.size.x * 0.69),
 		_staff_card.size.y - gap * 0.65)
 	_staff.position = _staff_card.get_center() - _staff.size * 0.5
-	_staff.fit_notation(_staff.size.y * 0.75, _staff_steps)
+	_fit_staff()
 	_keyboard.position = Vector2(bounds.position.x + gap, y + staff_height)
 	_keyboard.size = Vector2(bounds.size.x - gap * 2.0, maxf(0.0, bounds.end.y - _keyboard.position.y - gap))
 	var target := clampf(bounds.size.y * 0.10, 52.0, 78.0)
@@ -203,6 +206,10 @@ func _layout() -> void:
 	_stage.badge_height = target * 0.70
 	_stage.badge_position = Vector2(bounds.end.x - gap * 1.6, top + target * 0.15)
 	queue_redraw()
+
+
+func _fit_staff() -> void:
+	_staff.fit_notation(_staff.size.y * 0.75, _staff_steps)
 
 
 func _draw() -> void:
